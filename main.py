@@ -9,19 +9,28 @@ from datetime import datetime
 import uuid
 
 from database import get_db, init_db
-from models import Resume
+from models import Resume, Job, CoverLetter
 from config import get_settings
 from services.resume_processor import ResumeProcessor
 from services.vector_db import VectorDBService
+from services.job_search import JobSearchService
+from services.cover_letter_generator import CoverLetterGenerator
+from schemas import (
+    JobCreate, JobResponse, JobListResponse,
+    JobSearchRequest, JobSearchResponse, JobSearchResult,
+    CoverLetterGenerateRequest, CoverLetterResponse, CoverLetterListResponse
+)
 
 app = FastAPI(
-    title="AI Job Seeker - Resume Upload API",
-    description="Upload resumes and create vector embeddings for intelligent search",
-    version="1.0.0"
+    title="AI Job Seeker API",
+    description="Upload resumes, search for jobs, and generate custom cover letters",
+    version="2.0.0"
 )
 
 settings = get_settings()
 vector_db = VectorDBService()
+job_search_service = JobSearchService()
+cover_letter_generator = CoverLetterGenerator()
 
 # Ensure upload directory exists
 os.makedirs(settings.upload_dir, exist_ok=True)
@@ -37,13 +46,28 @@ async def startup_event():
 async def root():
     """Root endpoint"""
     return {
-        "message": "AI Job Seeker Resume Upload API",
-        "version": "1.0.0",
+        "message": "AI Job Seeker API - Resume Management, Job Search & Cover Letter Generation",
+        "version": "2.0.0",
         "endpoints": {
-            "upload": "/upload-resume/",
-            "list": "/resumes/",
-            "get": "/resumes/{resume_id}",
-            "search": "/search-resumes/"
+            "resumes": {
+                "upload": "/upload-resume/",
+                "list": "/resumes/",
+                "get": "/resumes/{resume_id}",
+                "search": "/search-resumes/",
+                "delete": "/resumes/{resume_id}"
+            },
+            "jobs": {
+                "search": "/jobs/search/",
+                "create": "/jobs/",
+                "list": "/jobs/",
+                "get": "/jobs/{job_id}",
+                "delete": "/jobs/{job_id}"
+            },
+            "cover_letters": {
+                "generate": "/cover-letters/generate/",
+                "list": "/cover-letters/",
+                "get": "/cover-letters/{cover_letter_id}"
+            }
         }
     }
 
@@ -264,6 +288,364 @@ async def delete_resume(
         
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Error deleting resume: {str(e)}")
+
+
+# ==================== JOB SEARCH ENDPOINTS ====================
+
+@app.post("/jobs/search/", response_model=JobSearchResponse)
+async def search_jobs_external(
+    search_request: JobSearchRequest,
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Search for jobs using external job boards (mock implementation)
+    
+    This endpoint searches for jobs and can optionally save them to the database.
+    In production, this would integrate with real job board APIs.
+    """
+    try:
+        # Search for jobs using the job search service
+        jobs = job_search_service.search_jobs(
+            query=search_request.query,
+            location=search_request.location,
+            job_type=search_request.job_type,
+            limit=search_request.n_results
+        )
+        
+        results = []
+        for job_data in jobs:
+            results.append(JobSearchResult(
+                job_id=0,  # External job, not in DB yet
+                title=job_data['title'],
+                company=job_data['company'],
+                location=job_data.get('location'),
+                similarity_score=0.9,  # Mock score
+                description_preview=job_data['description'][:200] + "...",
+                url=job_data.get('url')
+            ))
+        
+        return JobSearchResponse(
+            query=search_request.query,
+            results_count=len(results),
+            results=results
+        )
+        
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Error searching jobs: {str(e)}")
+
+
+@app.post("/jobs/", response_model=JobResponse)
+async def create_job(
+    job: JobCreate,
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Create/save a new job listing
+    
+    This can be used to manually add jobs or save jobs from search results
+    """
+    try:
+        # Create vector embedding for job description
+        job_text = f"{job.title} at {job.company}. {job.description}"
+        if job.requirements:
+            job_text += f" Requirements: {job.requirements}"
+        
+        vector_metadata = {
+            "title": job.title,
+            "company": job.company,
+            "source": job.source or "Manual"
+        }
+        
+        # Initialize a separate collection for jobs
+        from services.vector_db import VectorDBService
+        job_vector_db = VectorDBService()
+        job_vector_db.collection = job_vector_db.client.get_or_create_collection(
+            name="jobs",
+            metadata={"hnsw:space": "cosine"}
+        )
+        
+        vector_db_id = job_vector_db.add_resume(job_text, vector_metadata)
+        
+        # Parse posted_date if provided
+        posted_date = None
+        if job.posted_date:
+            try:
+                posted_date = datetime.fromisoformat(job.posted_date.replace('Z', '+00:00'))
+            except:
+                pass
+        
+        # Create database record
+        new_job = Job(
+            title=job.title,
+            company=job.company,
+            location=job.location,
+            job_type=job.job_type,
+            salary_range=job.salary_range,
+            description=job.description,
+            requirements=job.requirements,
+            url=job.url,
+            source=job.source or "Manual",
+            posted_date=posted_date,
+            vector_db_id=vector_db_id
+        )
+        
+        db.add(new_job)
+        await db.commit()
+        await db.refresh(new_job)
+        
+        return JobResponse(
+            id=new_job.id,
+            title=new_job.title,
+            company=new_job.company,
+            location=new_job.location,
+            job_type=new_job.job_type,
+            salary_range=new_job.salary_range,
+            description=new_job.description,
+            requirements=new_job.requirements,
+            url=new_job.url,
+            source=new_job.source,
+            posted_date=new_job.posted_date.isoformat() if new_job.posted_date else None,
+            created_timestamp=new_job.created_timestamp.isoformat(),
+            vector_db_id=new_job.vector_db_id
+        )
+        
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Error creating job: {str(e)}")
+
+
+@app.get("/jobs/", response_model=JobListResponse)
+async def list_jobs(
+    skip: int = 0,
+    limit: int = 10,
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    List all saved job listings with pagination
+    """
+    result = await db.execute(
+        select(Job).offset(skip).limit(limit).order_by(Job.created_timestamp.desc())
+    )
+    jobs = result.scalars().all()
+    
+    return JobListResponse(
+        count=len(jobs),
+        jobs=[
+            JobResponse(
+                id=job.id,
+                title=job.title,
+                company=job.company,
+                location=job.location,
+                job_type=job.job_type,
+                salary_range=job.salary_range,
+                description=job.description,
+                requirements=job.requirements,
+                url=job.url,
+                source=job.source,
+                posted_date=job.posted_date.isoformat() if job.posted_date else None,
+                created_timestamp=job.created_timestamp.isoformat(),
+                vector_db_id=job.vector_db_id
+            )
+            for job in jobs
+        ]
+    )
+
+
+@app.get("/jobs/{job_id}", response_model=JobResponse)
+async def get_job(
+    job_id: int,
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Get details of a specific job by ID
+    """
+    result = await db.execute(select(Job).where(Job.id == job_id))
+    job = result.scalar_one_or_none()
+    
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    
+    return JobResponse(
+        id=job.id,
+        title=job.title,
+        company=job.company,
+        location=job.location,
+        job_type=job.job_type,
+        salary_range=job.salary_range,
+        description=job.description,
+        requirements=job.requirements,
+        url=job.url,
+        source=job.source,
+        posted_date=job.posted_date.isoformat() if job.posted_date else None,
+        created_timestamp=job.created_timestamp.isoformat(),
+        vector_db_id=job.vector_db_id
+    )
+
+
+@app.delete("/jobs/{job_id}")
+async def delete_job(
+    job_id: int,
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Delete a job listing
+    """
+    result = await db.execute(select(Job).where(Job.id == job_id))
+    job = result.scalar_one_or_none()
+    
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    
+    try:
+        await db.delete(job)
+        await db.commit()
+        
+        return {"message": "Job deleted successfully", "job_id": job_id}
+        
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Error deleting job: {str(e)}")
+
+
+# ==================== COVER LETTER ENDPOINTS ====================
+
+@app.post("/cover-letters/generate/", response_model=CoverLetterResponse)
+async def generate_cover_letter(
+    request: CoverLetterGenerateRequest,
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Generate a custom cover letter for a resume and job combination
+    
+    This is the main endpoint for OpenWebUI integration.
+    """
+    # Get resume
+    resume_result = await db.execute(select(Resume).where(Resume.id == request.resume_id))
+    resume = resume_result.scalar_one_or_none()
+    
+    if not resume:
+        raise HTTPException(status_code=404, detail="Resume not found")
+    
+    # Get job
+    job_result = await db.execute(select(Job).where(Job.id == request.job_id))
+    job = job_result.scalar_one_or_none()
+    
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    
+    try:
+        # Read full resume text
+        resume_text = resume.extracted_text
+        if not resume_text and os.path.exists(resume.file_path):
+            resume_text = ResumeProcessor.extract_text(resume.file_path, resume.file_type)
+        
+        # Generate cover letter
+        cover_letter_content = cover_letter_generator.generate_cover_letter(
+            resume_text=resume_text,
+            job_title=job.title,
+            company_name=job.company,
+            job_description=job.description,
+            job_requirements=job.requirements,
+            tone=request.tone or "professional",
+            additional_info=request.additional_info
+        )
+        
+        # Save to database
+        cover_letter = CoverLetter(
+            resume_id=request.resume_id,
+            job_id=request.job_id,
+            content=cover_letter_content,
+            model_used="template"  # Update when using real LLM
+        )
+        
+        db.add(cover_letter)
+        await db.commit()
+        await db.refresh(cover_letter)
+        
+        return CoverLetterResponse(
+            id=cover_letter.id,
+            resume_id=cover_letter.resume_id,
+            job_id=cover_letter.job_id,
+            content=cover_letter.content,
+            generated_timestamp=cover_letter.generated_timestamp.isoformat(),
+            model_used=cover_letter.model_used,
+            job_title=job.title,
+            company_name=job.company
+        )
+        
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Error generating cover letter: {str(e)}")
+
+
+@app.get("/cover-letters/", response_model=CoverLetterListResponse)
+async def list_cover_letters(
+    resume_id: int = None,
+    job_id: int = None,
+    skip: int = 0,
+    limit: int = 10,
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    List all generated cover letters with optional filtering
+    """
+    query = select(CoverLetter, Job).join(Job, CoverLetter.job_id == Job.id)
+    
+    if resume_id:
+        query = query.where(CoverLetter.resume_id == resume_id)
+    if job_id:
+        query = query.where(CoverLetter.job_id == job_id)
+    
+    query = query.offset(skip).limit(limit).order_by(CoverLetter.generated_timestamp.desc())
+    
+    result = await db.execute(query)
+    records = result.all()
+    
+    return CoverLetterListResponse(
+        count=len(records),
+        cover_letters=[
+            CoverLetterResponse(
+                id=cover_letter.id,
+                resume_id=cover_letter.resume_id,
+                job_id=cover_letter.job_id,
+                content=cover_letter.content,
+                generated_timestamp=cover_letter.generated_timestamp.isoformat(),
+                model_used=cover_letter.model_used,
+                job_title=job.title,
+                company_name=job.company
+            )
+            for cover_letter, job in records
+        ]
+    )
+
+
+@app.get("/cover-letters/{cover_letter_id}", response_model=CoverLetterResponse)
+async def get_cover_letter(
+    cover_letter_id: int,
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Get a specific cover letter by ID
+    """
+    result = await db.execute(
+        select(CoverLetter, Job)
+        .join(Job, CoverLetter.job_id == Job.id)
+        .where(CoverLetter.id == cover_letter_id)
+    )
+    record = result.first()
+    
+    if not record:
+        raise HTTPException(status_code=404, detail="Cover letter not found")
+    
+    cover_letter, job = record
+    
+    return CoverLetterResponse(
+        id=cover_letter.id,
+        resume_id=cover_letter.resume_id,
+        job_id=cover_letter.job_id,
+        content=cover_letter.content,
+        generated_timestamp=cover_letter.generated_timestamp.isoformat(),
+        model_used=cover_letter.model_used,
+        job_title=job.title,
+        company_name=job.company
+    )
 
 
 if __name__ == "__main__":
