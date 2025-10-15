@@ -1,0 +1,17 @@
+version: '3.8'
+
+services:
+  api:
+    build: .
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./uploads:/app/uploads
+      - ./vector_db:/app/vector_db
+      - ./resumes.db:/app/resumes.db
+    environment:
+      - DATABASE_URL=sqlite+aiosqlite:///./resumes.db
+      - UPLOAD_DIR=./uploads
+      - VECTOR_DB_DIR=./vector_db
+      - EMBEDDING_MODEL=sentence-transformers/all-MiniLM-L6-v2
+    restart: unless-stopped
