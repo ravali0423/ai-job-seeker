@@ -1,0 +1,71 @@
+version: '3.8'
+
+services:
+  # AI Job Seeker API Service
+  ai-job-seeker-api:
+    build: .
+    container_name: ai-job-seeker-api
+    ports:
+      - "8000:8000"
+    volumes:
+      # Shared volumes for file access
+      - shared-uploads:/app/uploads
+      - shared-vector-db:/app/vector_db
+      - shared-data:/app/data
+    environment:
+      - DATABASE_URL=sqlite+aiosqlite:///./data/resumes.db
+      - UPLOAD_DIR=/app/uploads
+      - VECTOR_DB_DIR=/app/vector_db
+      - EMBEDDING_MODEL=sentence-transformers/all-MiniLM-L6-v2
+      - OLLAMA_BASE_URL=http://host.docker.internal:11434
+      - JSEARCH_API_KEY=${JSEARCH_API_KEY}
+      - JSEARCH_API_URL=https://jsearch.p.rapidapi.com/search
+      - JSEARCH_API_HOST=jsearch.p.rapidapi.com
+    networks:
+      - ai-job-seeker-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # OpenWebUI Service
+  open-webui:
+    image: ghcr.io/open-webui/open-webui:main
+    container_name: open-webui
+    ports:
+      - "3000:8080"
+    volumes:
+      # Shared volumes to access the same files as API
+      - shared-uploads:/app/uploads
+      - open-webui-data:/app/backend/data
+      # Mount the tool directly into OpenWebUI
+      - ./tools/ai_job_seeker.py:/app/backend/data/functions/ai_job_seeker.py
+    environment:
+      - OLLAMA_BASE_URL=http://host.docker.internal:11434
+      - WEBUI_SECRET_KEY=${WEBUI_SECRET_KEY:-secret-key-change-me}
+      - AI_JOB_SEEKER_API_URL=http://ai-job-seeker-api:8000
+    networks:
+      - ai-job-seeker-network
+    restart: unless-stopped
+    depends_on:
+      ai-job-seeker-api:
+        condition: service_healthy
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+networks:
+  ai-job-seeker-network:
+    driver: bridge
+
+volumes:
+  shared-uploads:
+    driver: local
+  shared-vector-db:
+    driver: local
+  shared-data:
+    driver: local
+  open-webui-data:
+    driver: local

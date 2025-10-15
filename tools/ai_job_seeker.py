@@ -15,7 +15,8 @@ from typing import Optional, Dict, List
 class Tools:
     def __init__(self):
         self.citation = True
-        self.base_url = os.getenv("AI_JOB_SEEKER_API_URL", "http://host.docker.internal:8000")
+        # Use internal Docker network if available, otherwise fall back to host.docker.internal
+        self.base_url = os.getenv("AI_JOB_SEEKER_API_URL", "http://ai-job-seeker-api:8000")
     
     def upload_resume(self, file_path: str) -> str:
         """
