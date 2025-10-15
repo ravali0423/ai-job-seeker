@@ -1,5 +1,5 @@
 from fastapi import FastAPI, UploadFile, File, HTTPException, Depends
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from typing import List
@@ -48,6 +48,10 @@ async def root():
     return {
         "message": "AI Job Seeker API - Resume Management, Job Search & Cover Letter Generation",
         "version": "2.0.0",
+        "integrations": {
+            "ollama": settings.ollama_base_url,
+            "job_search": "JSearch RapidAPI"
+        },
         "endpoints": {
             "resumes": {
                 "upload": "/upload-resume/",
@@ -67,9 +71,32 @@ async def root():
                 "generate": "/cover-letters/generate/",
                 "list": "/cover-letters/",
                 "get": "/cover-letters/{cover_letter_id}"
+            },
+            "system": {
+                "health": "/health",
+                "ollama_status": "/ollama/status"
             }
         }
     }
+
+
+@app.get("/health")
+async def health_check():
+    """Health check endpoint"""
+    ollama_status = cover_letter_generator.check_ollama_status()
+    
+    return {
+        "status": "healthy",
+        "database": "connected",
+        "ollama": ollama_status,
+        "job_search_api": "configured" if settings.jsearch_api_key else "not_configured"
+    }
+
+
+@app.get("/ollama/status")
+async def ollama_status():
+    """Check Ollama status and available models"""
+    return cover_letter_generator.check_ollama_status()
 
 
 @app.post("/upload-resume/")
@@ -211,6 +238,31 @@ async def get_resume(
     }
 
 
+@app.get("/resumes/{resume_id}/download")
+async def download_resume(
+    resume_id: int,
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Download the actual resume file (PDF or DOCX)
+    """
+    result = await db.execute(select(Resume).where(Resume.id == resume_id))
+    resume = result.scalar_one_or_none()
+    
+    if not resume:
+        raise HTTPException(status_code=404, detail="Resume not found")
+    
+    # Check if file exists
+    if not os.path.exists(resume.file_path):
+        raise HTTPException(status_code=404, detail="Resume file not found on disk")
+    
+    return FileResponse(
+        path=resume.file_path,
+        filename=resume.original_filename,
+        media_type=resume.file_type
+    )
+
+
 @app.post("/search-resumes/")
 async def search_resumes(
     query: str,
@@ -298,9 +350,9 @@ async def search_jobs_external(
     db: AsyncSession = Depends(get_db)
 ):
     """
-    Search for jobs using external job boards (mock implementation)
+    Search for jobs using external job boards and automatically save them to the database
     
-    This endpoint searches for jobs and can optionally save them to the database.
+    This endpoint searches for jobs and automatically saves them to the database.
     In production, this would integrate with real job board APIs.
     """
     try:
@@ -312,10 +364,83 @@ async def search_jobs_external(
             limit=search_request.n_results
         )
         
+        # Initialize job vector DB
+        from services.vector_db import VectorDBService
+        job_vector_db = VectorDBService()
+        job_vector_db.collection = job_vector_db.client.get_or_create_collection(
+            name="jobs",
+            metadata={"hnsw:space": "cosine"}
+        )
+        
         results = []
         for job_data in jobs:
+            # Check if job already exists in database (by URL or title+company)
+            existing_job = None
+            if job_data.get('url'):
+                result = await db.execute(
+                    select(Job).where(Job.url == job_data['url'])
+                )
+                existing_job = result.scalar_one_or_none()
+            
+            if not existing_job:
+                # Check by title and company
+                result = await db.execute(
+                    select(Job).where(
+                        Job.title == job_data['title'],
+                        Job.company == job_data['company']
+                    )
+                )
+                existing_job = result.scalar_one_or_none()
+            
+            # Save to database if not already exists
+            if not existing_job:
+                # Create vector embedding for job description
+                job_text = f"{job_data['title']} at {job_data['company']}. {job_data['description']}"
+                if job_data.get('requirements'):
+                    job_text += f" Requirements: {job_data['requirements']}"
+                
+                vector_metadata = {
+                    "title": job_data['title'],
+                    "company": job_data['company'],
+                    "source": job_data.get('source', 'Search')
+                }
+                
+                vector_db_id = job_vector_db.add_resume(job_text, vector_metadata)
+                
+                # Parse posted_date if provided
+                posted_date = None
+                if job_data.get('posted_date'):
+                    try:
+                        posted_date = datetime.fromisoformat(job_data['posted_date'].replace('Z', '+00:00'))
+                    except:
+                        pass
+                
+                # Create database record
+                new_job = Job(
+                    title=job_data['title'],
+                    company=job_data['company'],
+                    location=job_data.get('location'),
+                    job_type=job_data.get('job_type'),
+                    salary_range=job_data.get('salary_range'),
+                    description=job_data['description'],
+                    requirements=job_data.get('requirements'),
+                    url=job_data.get('url'),
+                    source=job_data.get('source', 'Search'),
+                    posted_date=posted_date,
+                    vector_db_id=vector_db_id
+                )
+                
+                db.add(new_job)
+                await db.commit()
+                await db.refresh(new_job)
+                
+                job_id = new_job.id
+            else:
+                job_id = existing_job.id
+            
+            # Add to results
             results.append(JobSearchResult(
-                job_id=0,  # External job, not in DB yet
+                job_id=job_id,
                 title=job_data['title'],
                 company=job_data['company'],
                 location=job_data.get('location'),
@@ -548,12 +673,17 @@ async def generate_cover_letter(
             additional_info=request.additional_info
         )
         
+        # Determine which model was used
+        model_used = f"ollama:{cover_letter_generator.model_name}"
+        if "This is a template cover letter" in cover_letter_content:
+            model_used = "template"
+        
         # Save to database
         cover_letter = CoverLetter(
             resume_id=request.resume_id,
             job_id=request.job_id,
             content=cover_letter_content,
-            model_used="template"  # Update when using real LLM
+            model_used=model_used
         )
         
         db.add(cover_letter)

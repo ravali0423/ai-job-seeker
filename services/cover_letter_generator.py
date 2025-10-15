@@ -1,14 +1,19 @@
 from typing import Optional
 import os
+import requests
+import json
+from config import get_settings
+
+settings = get_settings()
 
 
 class CoverLetterGenerator:
-    """Service for generating custom cover letters using AI"""
+    """Service for generating custom cover letters using Ollama"""
     
-    def __init__(self, model_name: str = "gpt-4"):
-        self.model_name = model_name
-        # In production, initialize your LLM client here
-        # For OpenWebUI integration, you can use their API
+    def __init__(self, model_name: Optional[str] = None):
+        self.model_name = model_name or settings.ollama_model
+        self.ollama_base_url = settings.ollama_base_url
+        self.api_endpoint = f"{self.ollama_base_url}/api/generate"
     
     def generate_cover_letter(
         self,
@@ -21,13 +26,7 @@ class CoverLetterGenerator:
         additional_info: Optional[str] = None
     ) -> str:
         """
-        Generate a custom cover letter based on resume and job details.
-        
-        This method creates a prompt and can be integrated with:
-        - OpenAI API
-        - OpenWebUI API
-        - Local LLMs via Ollama
-        - Any other LLM service
+        Generate a custom cover letter based on resume and job details using Ollama.
         
         Args:
             resume_text: Full text of the resume
@@ -53,17 +52,20 @@ class CoverLetterGenerator:
             additional_info=additional_info
         )
         
-        # In production, call your LLM API here
-        # Example: response = openai.ChatCompletion.create(...)
-        # For now, return a template-based cover letter
-        
-        cover_letter = self._generate_template_cover_letter(
-            job_title=job_title,
-            company_name=company_name,
-            tone=tone
-        )
-        
-        return cover_letter
+        try:
+            # Try to generate with Ollama
+            cover_letter = self._generate_with_ollama(prompt)
+            return cover_letter
+            
+        except Exception as e:
+            print(f"Error generating with Ollama: {e}")
+            print("Falling back to template generation...")
+            # Fall back to template if Ollama fails
+            return self._generate_template_cover_letter(
+                job_title=job_title,
+                company_name=company_name,
+                tone=tone
+            )
     
     def _build_prompt(
         self,
@@ -77,19 +79,25 @@ class CoverLetterGenerator:
     ) -> str:
         """Build the prompt for LLM"""
         
-        prompt = f"""Generate a compelling cover letter for the following job application.
+        # Limit resume text to avoid token limits
+        resume_preview = resume_text[:3000] if len(resume_text) > 3000 else resume_text
+        
+        # Limit job description
+        job_desc_preview = job_description[:2000] if len(job_description) > 2000 else job_description
+        
+        prompt = f"""You are a professional career coach helping to write a compelling cover letter.
 
 RESUME:
-{resume_text[:2000]}  # Limit resume text to avoid token limits
+{resume_preview}
 
 JOB DETAILS:
 Position: {job_title}
 Company: {company_name}
-Description: {job_description}
+Description: {job_desc_preview}
 """
         
         if job_requirements:
-            prompt += f"\nRequirements: {job_requirements}"
+            prompt += f"\nRequirements: {job_requirements[:500]}"
         
         prompt += f"\n\nTONE: {tone}"
         
@@ -99,16 +107,70 @@ Description: {job_description}
         prompt += """
 
 INSTRUCTIONS:
-1. Write a professional cover letter that highlights relevant experience from the resume
-2. Address specific requirements mentioned in the job description
-3. Show enthusiasm for the role and company
-4. Keep it concise (3-4 paragraphs)
-5. Use the specified tone
-6. Do not include placeholder fields like [Your Name] - write a complete letter
+Write a professional cover letter that:
+1. Highlights relevant experience from the resume that matches the job requirements
+2. Addresses specific requirements mentioned in the job description
+3. Shows genuine enthusiasm for the role and company
+4. Is concise (3-4 paragraphs, around 300-400 words)
+5. Uses the specified tone
+6. Includes proper salutation and closing
+7. Does NOT include placeholder fields like [Your Name] or [Your Address]
+8. Focuses on achievements and skills that align with the job
 
-Generate the cover letter now:"""
+Write the complete cover letter now:"""
         
         return prompt
+    
+    def _generate_with_ollama(self, prompt: str) -> str:
+        """
+        Generate cover letter using local Ollama instance.
+        
+        Args:
+            prompt: The prompt to send to Ollama
+        
+        Returns:
+            Generated cover letter text
+        
+        Raises:
+            Exception: If Ollama API call fails
+        """
+        
+        payload = {
+            "model": self.model_name,
+            "prompt": prompt,
+            "stream": False,
+            "options": {
+                "temperature": 0.7,
+                "top_p": 0.9,
+                "max_tokens": 1000
+            }
+        }
+        
+        try:
+            response = requests.post(
+                self.api_endpoint,
+                json=payload,
+                timeout=120  # 2 minute timeout for generation
+            )
+            response.raise_for_status()
+            
+            result = response.json()
+            cover_letter = result.get("response", "").strip()
+            
+            if not cover_letter:
+                raise Exception("Empty response from Ollama")
+            
+            return cover_letter
+            
+        except requests.exceptions.ConnectionError:
+            raise Exception(
+                f"Cannot connect to Ollama at {self.ollama_base_url}. "
+                "Make sure Ollama is running with: ollama serve"
+            )
+        except requests.exceptions.Timeout:
+            raise Exception("Ollama request timed out. The model might be too large or slow.")
+        except requests.exceptions.RequestException as e:
+            raise Exception(f"Ollama API error: {str(e)}")
     
     def _generate_template_cover_letter(
         self,
@@ -118,7 +180,7 @@ Generate the cover letter now:"""
     ) -> str:
         """
         Generate a template cover letter.
-        This is a fallback method. In production, use real LLM generation.
+        This is a fallback method when Ollama is unavailable.
         """
         
         if tone == "enthusiastic":
@@ -142,46 +204,39 @@ Sincerely,
 [Candidate Name]
 
 ---
-NOTE: This is a template cover letter. For production use, integrate with an LLM API (OpenAI, OpenWebUI, Ollama, etc.) to generate personalized cover letters based on the actual resume content and job requirements.
+NOTE: This is a template cover letter generated because Ollama was unavailable. 
+For AI-generated personalized cover letters, ensure Ollama is running at {self.ollama_base_url}
 """
         
         return cover_letter
     
-    async def generate_with_llm_api(
-        self,
-        prompt: str,
-        api_endpoint: Optional[str] = None,
-        api_key: Optional[str] = None
-    ) -> str:
+    def check_ollama_status(self) -> dict:
         """
-        Generate cover letter using external LLM API.
+        Check if Ollama is running and which models are available.
         
-        This method can be implemented to call:
-        - OpenAI API
-        - OpenWebUI API
-        - Anthropic Claude API
-        - Local Ollama instance
-        - Any other LLM service
-        
-        Example implementation for OpenAI:
-        ```python
-        import openai
-        openai.api_key = api_key or os.getenv("OPENAI_API_KEY")
-        
-        response = await openai.ChatCompletion.acreate(
-            model=self.model_name,
-            messages=[{"role": "user", "content": prompt}],
-            temperature=0.7,
-            max_tokens=1000
-        )
-        
-        return response.choices[0].message.content
-        ```
+        Returns:
+            Dictionary with status information
         """
-        
-        # Placeholder implementation
-        # In production, implement actual API call
-        raise NotImplementedError(
-            "LLM API integration not yet implemented. "
-            "Please integrate with your preferred LLM service."
-        )
+        try:
+            # Check if Ollama is running
+            response = requests.get(f"{self.ollama_base_url}/api/tags", timeout=5)
+            response.raise_for_status()
+            
+            models = response.json().get("models", [])
+            model_names = [m.get("name") for m in models]
+            
+            return {
+                "status": "online",
+                "available_models": model_names,
+                "current_model": self.model_name,
+                "model_available": any(self.model_name in name for name in model_names)
+            }
+            
+        except Exception as e:
+            return {
+                "status": "offline",
+                "error": str(e),
+                "available_models": [],
+                "current_model": self.model_name,
+                "model_available": False
+            }
