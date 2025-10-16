@@ -227,3 +227,60 @@ class ResumeMatchResponse(BaseModel):
     relevance_score: float
     relevant_experience: List[WorkExperience] = []
     relevant_projects: List[Project] = []
+
+
+# RAG-based schemas
+class RAGCoverLetterResponse(BaseModel):
+    """Response model for RAG-enhanced cover letter"""
+    content: str
+    matching_skills: List[str]
+    relevance_score: float
+    relevant_sections_used: int
+    rag_method: str
+
+
+class CandidateMatch(BaseModel):
+    """Model for candidate match in recruiting"""
+    vector_db_id: str
+    similarity_score: float
+    resume_preview: str
+    filename: str
+
+
+class RecruitingRAGResponse(BaseModel):
+    """Response model for recruiting RAG"""
+    candidates: List[CandidateMatch]
+    analysis: str
+    total_candidates: int
+    job_title: str
+    rag_method: str
+
+
+class JobRecommendation(BaseModel):
+    """Model for job recommendation"""
+    vector_db_id: str
+    similarity_score: float
+    title: str
+    company: str
+    description_preview: str
+    matching_skills: List[str]
+    skill_match_count: int
+
+
+class JobRecommendationResponse(BaseModel):
+    """Response model for job recommendations"""
+    jobs: List[JobRecommendation]
+    recommendations: str
+    total_jobs: int
+    candidate_name: str
+    rag_method: str
+
+
+class ComprehensiveMatchResponse(BaseModel):
+    """Response model for comprehensive match analysis"""
+    relevance_score: float
+    matching_skills: List[str]
+    analysis: str
+    relevant_experience_count: int
+    relevant_projects_count: int
+    rag_method: str

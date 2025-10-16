@@ -3,8 +3,8 @@ title: AI Job Seeker Assistant
 author: AI Job Seeker Team
 author_url: https://github.com/ai-job-seeker
 funding_url: https://github.com/ai-job-seeker
-version: 2.0.0
-description: Complete job application assistant - upload resumes, search resumes by skills/experience, parse structured data (name, skills, experience), search jobs, match resumes to jobs, and generate custom cover letters
+version: 3.0.0
+description: Complete job application assistant with RAG (Retrieval-Augmented Generation) - upload resumes, search resumes by skills/experience, parse structured data (name, skills, experience), search jobs, match resumes to jobs, generate custom cover letters, RAG-enhanced cover letter generation, find best candidates for recruiting, get personalized job recommendations with AI analysis
 """
 
 import os
@@ -1093,3 +1093,331 @@ match_resume_to_job(resume_id={resume_id}, job_id={job_id})"""
                 
         except Exception as e:
             return f"❌ Error matching resume to job: {str(e)}"
+    
+    
+    # RAG-Enhanced Functions
+    
+    def generate_cover_letter_rag(
+        self,
+        resume_id: int,
+        job_id: int,
+        tone: str = "professional",
+        additional_info: str = ""
+    ) -> str:
+        """
+        Generate a cover letter using RAG (Retrieval-Augmented Generation) for higher quality.
+        This method retrieves only relevant resume sections and uses focused context for better results.
+        
+        :param resume_id: ID of the resume to use
+        :param job_id: ID of the job to apply for
+        :param tone: Tone of the cover letter (professional, enthusiastic, formal, creative)
+        :param additional_info: Additional information to include
+        :return: Generated cover letter with quality metrics
+        """
+        try:
+            response = requests.post(
+                f"{self.base_url}/cover-letters/generate-rag/{resume_id}/{job_id}",
+                params={
+                    "tone": tone,
+                    "additional_info": additional_info
+                },
+                timeout=60
+            )
+            
+            if response.status_code == 200:
+                data = response.json()
+                
+                result = f"""✨ **RAG-ENHANCED COVER LETTER GENERATED**
+
+📊 **Quality Metrics:**
+- Relevance Score: {data['relevance_score']:.1%}
+- Matching Skills: {len(data['matching_skills'])}
+- Relevant Sections Used: {data['relevant_sections_used']}
+- Generation Method: {data['rag_method']}
+
+✅ **Matching Skills:**
+{', '.join(data['matching_skills'])}
+
+---
+
+📝 **COVER LETTER:**
+
+{data['content']}
+
+---
+
+💡 **What makes this RAG-enhanced?**
+- Only relevant experience and projects were used (not entire resume)
+- Skills were matched to job requirements before generation
+- Context was focused for more targeted, higher-quality output
+- AI generated content specifically addressing job needs
+
+🎯 **Next Steps:**
+1. Review and personalize the letter
+2. Save it for this application
+3. Consider this approach for other applications too!
+"""
+                return result
+                
+            elif response.status_code == 404:
+                error_detail = response.json().get('detail', '')
+                if 'not parsed' in error_detail.lower():
+                    return f"""❌ Resume #{resume_id} needs to be parsed first.
+
+**Step 1: Parse the resume**
+parse_resume(resume_id={resume_id})
+
+**Step 2: Generate RAG cover letter**
+generate_cover_letter_rag(resume_id={resume_id}, job_id={job_id})"""
+                else:
+                    return f"❌ Error: {error_detail}"
+            else:
+                error_detail = response.json().get('detail', response.text) if response.content else 'Unknown error'
+                return f"❌ Error generating RAG cover letter: {response.status_code} - {error_detail}"
+                
+        except Exception as e:
+            return f"❌ Error generating RAG cover letter: {str(e)}"
+    
+    
+    def find_best_candidates(
+        self,
+        job_description: str,
+        top_k: int = 5
+    ) -> str:
+        """
+        Find the best candidates across all resumes for a job description using RAG.
+        This is a recruiting/hiring tool that searches all resumes and generates analysis.
+        
+        :param job_description: The job description to match against
+        :param top_k: Number of top candidates to return (default: 5)
+        :return: List of best candidates with AI-generated analysis
+        """
+        try:
+            response = requests.post(
+                f"{self.base_url}/recruiting/find-candidates",
+                params={
+                    "job_description": job_description,
+                    "top_k": top_k
+                },
+                timeout=60
+            )
+            
+            if response.status_code == 200:
+                data = response.json()
+                
+                result = f"""🎯 **BEST CANDIDATES FOUND**
+
+📋 **Job:** {data['job_title']}
+👥 **Total Candidates:** {data['total_candidates']}
+🔍 **Search Method:** {data['rag_method']}
+
+---
+
+📊 **TOP CANDIDATES:**
+
+"""
+                for i, candidate in enumerate(data['candidates'], 1):
+                    result += f"""**{i}. {candidate['filename']}**
+   🆔 ID: {candidate['vector_db_id']}
+   📈 Match Score: {candidate['similarity_score']:.1%}
+   📄 Preview: {candidate['resume_preview'][:150]}...
+
+"""
+                
+                result += f"""---
+
+🤖 **AI ANALYSIS:**
+
+{data['analysis']}
+
+---
+
+💡 **Next Steps:**
+1. Review top candidates in detail
+2. Use match_resume_to_job() to see skill alignment
+3. Generate personalized outreach messages
+4. Schedule interviews with best matches
+"""
+                return result
+                
+            else:
+                error_detail = response.json().get('detail', response.text) if response.content else 'Unknown error'
+                return f"❌ Error finding candidates: {response.status_code} - {error_detail}"
+                
+        except Exception as e:
+            return f"❌ Error finding candidates: {str(e)}"
+    
+    
+    def recommend_jobs(
+        self,
+        resume_id: int,
+        top_k: int = 5
+    ) -> str:
+        """
+        Get personalized job recommendations for a candidate using RAG.
+        Finds best job matches and generates application tips and recommendations.
+        
+        :param resume_id: ID of the resume to get recommendations for
+        :param top_k: Number of job recommendations to return (default: 5)
+        :return: Personalized job recommendations with application tips
+        """
+        try:
+            response = requests.post(
+                f"{self.base_url}/jobs/recommend/{resume_id}",
+                params={"top_k": top_k},
+                timeout=60
+            )
+            
+            if response.status_code == 200:
+                data = response.json()
+                
+                result = f"""🎯 **PERSONALIZED JOB RECOMMENDATIONS**
+
+👤 **Candidate:** {data['candidate_name']}
+💼 **Total Matches:** {data['total_jobs']}
+🔍 **Recommendation Method:** {data['rag_method']}
+
+---
+
+📊 **TOP JOB MATCHES:**
+
+"""
+                for i, job in enumerate(data['jobs'], 1):
+                    result += f"""**{i}. {job['title']}** at **{job['company']}**
+   🆔 Job ID: {job['vector_db_id']}
+   📈 Match Score: {job['similarity_score']:.1%}
+   ✅ Matching Skills ({job['skill_match_count']}): {', '.join(job['matching_skills'][:5])}
+   📄 Description: {job['description_preview'][:120]}...
+
+"""
+                
+                result += f"""---
+
+🤖 **AI RECOMMENDATIONS & TIPS:**
+
+{data['recommendations']}
+
+---
+
+💡 **Next Steps:**
+1. Review job details and requirements
+2. Generate tailored cover letters for top matches:
+   generate_cover_letter_rag(resume_id={resume_id}, job_id=<job_id>)
+3. Highlight matching skills in applications
+4. Research companies and prepare for interviews
+"""
+                return result
+                
+            elif response.status_code == 404:
+                error_detail = response.json().get('detail', '')
+                return f"""❌ Error: {error_detail}
+
+**Make sure:**
+1. Resume #{resume_id} exists: list_resumes()
+2. Resume has been parsed: parse_resume(resume_id={resume_id})
+3. Jobs are available: list_jobs()
+"""
+            else:
+                error_detail = response.json().get('detail', response.text) if response.content else 'Unknown error'
+                return f"❌ Error getting job recommendations: {response.status_code} - {error_detail}"
+                
+        except Exception as e:
+            return f"❌ Error getting job recommendations: {str(e)}"
+    
+    
+    def comprehensive_match_analysis(
+        self,
+        resume_id: int,
+        job_id: int
+    ) -> str:
+        """
+        Get comprehensive match analysis between a resume and job using RAG.
+        Combines structural matching with AI-generated insights for deep analysis.
+        
+        :param resume_id: ID of the resume to analyze
+        :param job_id: ID of the job to analyze against
+        :return: Comprehensive match analysis with AI insights
+        """
+        try:
+            response = requests.post(
+                f"{self.base_url}/resumes/{resume_id}/comprehensive-match/{job_id}",
+                timeout=60
+            )
+            
+            if response.status_code == 200:
+                data = response.json()
+                
+                result = f"""🔍 **COMPREHENSIVE MATCH ANALYSIS**
+
+📊 **Match Metrics:**
+- Overall Relevance Score: {data['relevance_score']:.1%}
+- Matching Skills: {len(data['matching_skills'])}
+- Relevant Experience: {data['relevant_experience_count']} positions
+- Relevant Projects: {data['relevant_projects_count']} projects
+- Analysis Method: {data['rag_method']}
+
+✅ **Matching Skills:**
+{', '.join(data['matching_skills'])}
+
+---
+
+🤖 **AI ANALYSIS:**
+
+{data['analysis']}
+
+---
+
+💡 **Recommendations:**
+"""
+                if data['relevance_score'] >= 0.7:
+                    result += """✅ **STRONG FIT** - Highly recommended to apply
+1. Generate a tailored cover letter emphasizing matching skills
+2. Highlight relevant experience and projects in application
+3. Prepare interview examples from matching work experience
+4. Apply promptly - you're a strong candidate!
+
+**Next Step:**
+generate_cover_letter_rag(resume_id={}, job_id={})
+""".format(resume_id, job_id)
+                elif data['relevance_score'] >= 0.5:
+                    result += """⚠️ **MODERATE FIT** - Consider with preparation
+1. Focus cover letter on transferable skills
+2. Address potential gaps proactively
+3. Emphasize willingness to learn
+4. Research company culture fit
+
+**Next Step:**
+generate_cover_letter_rag(resume_id={}, job_id={}, additional_info="emphasize transferable skills")
+""".format(resume_id, job_id)
+                else:
+                    result += """❌ **WEAK FIT** - May want to reconsider
+1. Skill gap might be too large
+2. Consider gaining more relevant experience
+3. Look for roles better aligned with your background
+4. Or focus on transferable skills if you're committed
+
+**Alternative:**
+recommend_jobs(resume_id={})  # Find better matches
+""".format(resume_id)
+                
+                return result
+                
+            elif response.status_code == 404:
+                error_detail = response.json().get('detail', '')
+                if 'not parsed' in error_detail.lower():
+                    return f"""❌ Resume #{resume_id} needs to be parsed first.
+
+**Parse the resume:**
+parse_resume(resume_id={resume_id})
+
+**Then analyze:**
+comprehensive_match_analysis(resume_id={resume_id}, job_id={job_id})"""
+                else:
+                    return f"❌ Error: {error_detail}"
+            else:
+                error_detail = response.json().get('detail', response.text) if response.content else 'Unknown error'
+                return f"❌ Error in comprehensive analysis: {response.status_code} - {error_detail}"
+                
+        except Exception as e:
+            return f"❌ Error in comprehensive analysis: {str(e)}"
+

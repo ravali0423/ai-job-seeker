@@ -80,7 +80,7 @@ Before using this tool, ensure:
 
 ## Available Functions
 
-The tool provides 13 comprehensive functions:
+The tool provides 17 comprehensive functions across 5 categories:
 
 ### Resume Management (5 functions)
 
@@ -98,7 +98,7 @@ The tool provides 13 comprehensive functions:
 
 - **`search_resumes(query: str, n_results: int)`**
 
-  - **NEW!** Semantic search across all resumes
+  - Semantic search across all resumes
   - Uses vector embeddings to find matches
   - Search by skills, experience, role, or keywords
   - Returns similarity scores (0-100%)
@@ -125,7 +125,7 @@ The tool provides 13 comprehensive functions:
   - Must parse resume first
 
 - **`match_resume_to_job(resume_id: int, job_id: int)`**
-  - **NEW!** Analyze resume-job compatibility
+  - Analyze resume-job compatibility
   - Returns relevance score (0-100)
   - Shows matching skills
   - Identifies relevant experience and projects
@@ -167,9 +167,231 @@ The tool provides 13 comprehensive functions:
   - Retrieve full cover letter by ID
   - Shows complete formatted letter
 
+### RAG-Enhanced Functions (4 functions)
+
+**NEW!** Advanced Retrieval-Augmented Generation (RAG) for superior quality:
+
+- **`generate_cover_letter_rag(resume_id: int, job_id: int, tone: str, additional_info: str)`**
+
+  - **🚀 UPGRADED** cover letter generation using RAG
+  - Retrieves only relevant resume sections for focused context
+  - Higher quality, more targeted output than standard generation
+  - Shows quality metrics (relevance score, sections used)
+  - Recommended over standard generate_cover_letter
+
+- **`find_best_candidates(job_description: str, top_k: int)`**
+
+  - **🎯 RECRUITING TOOL** - Find best candidates for a job
+  - Searches all resumes with AI-powered analysis
+  - Returns ranked candidates with match scores
+  - Generates comprehensive hiring recommendations
+  - Perfect for hiring managers and recruiters
+
+- **`recommend_jobs(resume_id: int, top_k: int)`**
+
+  - **💼 JOB SEEKER TOOL** - Get personalized job recommendations
+  - Matches resume to all available jobs
+  - AI-generated application tips for each job
+  - Shows skill alignment and match scores
+  - Helps prioritize applications
+
+- **`comprehensive_match_analysis(resume_id: int, job_id: int)`**
+  - **🔍 DEEP ANALYSIS** - Comprehensive resume-job fit analysis
+  - Combines structural matching with AI insights
+  - Detailed strengths, gaps, and recommendations
+  - Fit assessment (strong/moderate/weak)
+  - Actionable next steps based on match quality
+
 ## Example Usage in OpenWebUI
 
-### Example 1: Complete Job Application Flow with Resume Parsing
+### Example 1: RAG-Enhanced Cover Letter Generation (RECOMMENDED)
+
+**User**: "Generate a high-quality cover letter for my resume and the Software Engineer job"
+
+**Assistant** (using RAG tools):
+
+```
+1. First ensures resume is parsed:
+   Calls: parse_resume(resume_id=1)
+
+2. Uses RAG for superior quality:
+   Calls: generate_cover_letter_rag(resume_id=1, job_id=3, tone="professional")
+
+3. Returns:
+   ✨ RAG-ENHANCED COVER LETTER GENERATED
+
+   📊 Quality Metrics:
+   - Relevance Score: 87%
+   - Matching Skills: 8
+   - Relevant Sections Used: 3
+   - Generation Method: resume_job_matching
+
+   ✅ Matching Skills: Python, FastAPI, Docker, PostgreSQL, React, AWS, CI/CD, Git
+
+   📝 COVER LETTER:
+   [Highly targeted cover letter focusing on relevant experience only]
+
+   💡 What makes this RAG-enhanced?
+   - Only relevant experience and projects were used (not entire resume)
+   - Skills were matched to job requirements before generation
+   - Context was focused for more targeted, higher-quality output
+```
+
+### Example 2: Find Best Candidates (Recruiting Use Case)
+
+**User**: "Find the best candidates for a Senior Python Developer position with AWS experience"
+
+**Assistant**:
+
+```
+Calls: find_best_candidates(
+  job_description="Senior Python Developer with 5+ years experience. Must have AWS, Docker, FastAPI knowledge. Team lead experience preferred.",
+  top_k=5
+)
+
+Returns:
+🎯 BEST CANDIDATES FOUND
+
+📋 Job: Senior Python Developer with 5+ years experience...
+👥 Total Candidates: 5
+
+📊 TOP CANDIDATES:
+
+1. Senior_Developer_Resume.pdf
+   🆔 ID: abc-123
+   📈 Match Score: 92%
+   📄 Preview: "Senior Software Engineer with 7 years Python... AWS certified..."
+
+2. FullStack_Engineer.pdf
+   🆔 ID: def-456
+   📈 Match Score: 85%
+   📄 Preview: "Full-stack developer specializing in Python backend... Docker/K8s..."
+
+[... more candidates ...]
+
+🤖 AI ANALYSIS:
+The top candidate has exceptional alignment with all key requirements:
+- 7 years Python experience (exceeds 5-year requirement)
+- AWS certified professional with 4 years cloud experience
+- Led a team of 5 developers (meets team lead preference)
+- Strong FastAPI and Docker skills evident in recent projects
+
+Candidate #2 is also a strong match with excellent full-stack skills...
+[detailed analysis continues]
+
+💡 Next Steps:
+1. Review top candidates in detail
+2. Use match_resume_to_job() to see skill alignment
+3. Generate personalized outreach messages
+```
+
+### Example 3: Personalized Job Recommendations
+
+**User**: "What are the best job matches for my resume?"
+
+**Assistant**:
+
+```
+Calls: recommend_jobs(resume_id=1, top_k=5)
+
+Returns:
+🎯 PERSONALIZED JOB RECOMMENDATIONS
+
+👤 Candidate: John Doe
+💼 Total Matches: 5
+
+📊 TOP JOB MATCHES:
+
+1. Senior Backend Engineer at Tech Corp
+   🆔 Job ID: job-789
+   📈 Match Score: 91%
+   ✅ Matching Skills (7): Python, FastAPI, Docker, PostgreSQL, AWS
+   📄 Description: We're seeking a Senior Backend Engineer...
+
+2. Full Stack Developer at StartupCo
+   🆔 Job ID: job-456
+   📈 Match Score: 84%
+   ✅ Matching Skills (6): Python, React, Docker, Git, CI/CD
+   📄 Description: Join our fast-paced startup...
+
+[... more jobs ...]
+
+🤖 AI RECOMMENDATIONS & TIPS:
+
+For Senior Backend Engineer (91% match):
+✅ HIGHLY RECOMMENDED - Your experience aligns perfectly
+- Emphasize your 5 years of Python backend development
+- Highlight the microservices project using FastAPI
+- Mention AWS certifications prominently
+- Lead with the scalability achievements from your current role
+
+For Full Stack Developer (84% match):
+✅ GOOD FIT - Strong alignment with startup needs
+- Your React experience is a key differentiator
+- Emphasize ability to work in fast-paced environments
+- Mention the full-stack project you led
+[... more tips ...]
+
+💡 Next Steps:
+1. Review job details
+2. Generate tailored cover letters: generate_cover_letter_rag(resume_id=1, job_id=789)
+3. Highlight matching skills in applications
+```
+
+### Example 4: Comprehensive Match Analysis
+
+**User**: "Should I apply for this job? Give me a detailed analysis."
+
+**Assistant**:
+
+```
+Calls: comprehensive_match_analysis(resume_id=1, job_id=5)
+
+Returns:
+🔍 COMPREHENSIVE MATCH ANALYSIS
+
+📊 Match Metrics:
+- Overall Relevance Score: 78%
+- Matching Skills: 9
+- Relevant Experience: 2 positions
+- Relevant Projects: 2 projects
+
+✅ Matching Skills:
+Python, FastAPI, Docker, PostgreSQL, AWS, Redis, Git, CI/CD, REST APIs
+
+🤖 AI ANALYSIS:
+
+Overall Fit Assessment: STRONG CANDIDATE
+You demonstrate excellent technical alignment with this Senior Backend Developer role.
+
+Key Strengths:
+1. Technical Stack Match (90%): Your Python/FastAPI expertise directly matches their core stack
+2. Cloud Experience: 3 years of AWS experience aligns with their cloud-first architecture
+3. Scale Experience: Your work on systems handling 10M+ requests shows capability for their scale requirements
+4. Modern Practices: Strong CI/CD and containerization skills match their DevOps culture
+
+Potential Gaps:
+1. GraphQL: They mention GraphQL as nice-to-have, which isn't in your experience
+2. Team Size: They have a 20-person eng team; your largest team was 8
+3. Domain: FinTech domain experience would be beneficial but not required
+
+Recommendation: STRONG FIT - Highly recommended to apply
+Your technical skills and experience level are well-aligned. The gaps are minor and addressable.
+
+---
+
+💡 Recommendations:
+✅ STRONG FIT - Highly recommended to apply
+1. Generate a tailored cover letter emphasizing matching skills
+2. Highlight relevant experience and projects in application
+3. Prepare interview examples from matching work experience
+4. Apply promptly - you're a strong candidate!
+
+Next Step:
+generate_cover_letter_rag(resume_id=1, job_id=5)
+```
+
+### Example 5: Complete Job Application Flow with RAG
 
 **User**: "Help me apply for a Python developer job"
 
@@ -386,6 +608,82 @@ Returns: List of all previously generated cover letters with previews
 - "5 years full stack development React Node.js"
 - "Data scientist pandas scikit-learn"
 
+### RAG Function Parameters
+
+#### generate_cover_letter_rag
+
+- `resume_id` (required): ID from list_resumes (must be parsed first)
+- `job_id` (required): ID from list_jobs
+- `tone` (optional): "professional" (default), "enthusiastic", "formal", "creative"
+- `additional_info` (optional): Extra context to include in the letter
+
+**Why use RAG version?**
+
+- Higher quality and more focused output
+- Uses only relevant resume sections (not entire resume)
+- Pre-matched skills before generation
+- Better alignment with job requirements
+- Quality metrics included
+
+#### find_best_candidates
+
+- `job_description` (required): Full job description text or summary
+- `top_k` (optional): Number of candidates to return (default: 5)
+
+**Use cases:**
+
+- Recruiting: Find candidates for a job opening
+- Talent search: Identify qualified individuals
+- Team building: Find people with specific skill combinations
+
+**Tips:**
+
+- Include key requirements in job description
+- Mention must-have skills explicitly
+- Specify experience level needed
+- Include team/company context for better matching
+
+#### recommend_jobs
+
+- `resume_id` (required): ID from list_resumes (must be parsed first)
+- `top_k` (optional): Number of job recommendations (default: 5)
+
+**Use cases:**
+
+- Job seekers looking for best opportunities
+- Career advisors helping clients
+- Discovering opportunities matching specific skills
+
+**Benefits:**
+
+- Personalized recommendations based on skills
+- Application tips for each job
+- Prioritized by match score
+- Actionable insights
+
+#### comprehensive_match_analysis
+
+- `resume_id` (required): ID from list_resumes (must be parsed first)
+- `job_id` (required): ID from list_jobs
+
+**What you get:**
+
+- Overall relevance score
+- Detailed skills matching
+- Relevant experience count
+- Relevant projects count
+- AI-generated analysis of fit
+- Strengths and gaps assessment
+- Application recommendation (strong/moderate/weak fit)
+- Actionable next steps
+
+**When to use:**
+
+- Before applying to assess fit
+- To prepare for interviews
+- To identify areas to emphasize
+- To understand competitiveness
+
 ## Troubleshooting
 
 ### "Error: Could not connect to API"
@@ -418,15 +716,70 @@ Returns: List of all previously generated cover letters with previews
 
 ## Tips for Best Results
 
+### General Workflow
+
 1. **Upload resume first** before searching for jobs
-2. **Parse your resume** to extract structured data for better matching
-3. **Use match_resume_to_job** to find the best opportunities
-4. **Save interesting jobs** to generate targeted cover letters
-5. **Use specific keywords** in job searches
-6. **Try different tones** for cover letters to match company culture
-7. **Provide additional context** when generating cover letters for better personalization
-8. **Check relevance scores** before applying - focus on 60%+ matches
-9. **Highlight matching skills** from the match analysis in your applications
+2. **Parse your resume** to extract structured data (enables RAG features)
+3. **Search for jobs** or let AI recommend jobs for you
+4. **Save interesting jobs** to the database
+5. **Use RAG features** for superior quality results
+
+### RAG-Enhanced Workflow (RECOMMENDED)
+
+1. **Parse your resume**: `parse_resume(resume_id=1)`
+2. **Get job recommendations**: `recommend_jobs(resume_id=1, top_k=10)`
+3. **Analyze fit**: `comprehensive_match_analysis(resume_id=1, job_id=X)`
+4. **Generate cover letter**: `generate_cover_letter_rag(resume_id=1, job_id=X)`
+
+### For Job Seekers
+
+1. **Use RAG cover letter generation** instead of standard - much better quality
+2. **Get personalized job recommendations** - don't just search blindly
+3. **Analyze match before applying** - focus on 70%+ matches
+4. **Check relevance scores** - prioritize high-match opportunities
+5. **Use AI tips** from recommendations to tailor applications
+6. **Highlight matching skills** from analysis in your cover letters
+
+### For Recruiters/Hiring Managers
+
+1. **Use find_best_candidates** to search across all resumes
+2. **Review AI-generated analysis** for quick candidate assessment
+3. **Check match scores** to prioritize interviews
+4. **Use comprehensive analysis** for detailed candidate evaluation
+5. **Search by specific skills** to find niche expertise
+
+### Cover Letter Quality Tips
+
+1. **Always use RAG version** (`generate_cover_letter_rag`) for best results
+2. **Parse resume first** - RAG needs structured data
+3. **Provide job context** when parsing for better extraction
+4. **Try different tones** to match company culture:
+   - `professional`: Corporate, traditional companies
+   - `enthusiastic`: Startups, dynamic environments
+   - `formal`: Government, academic, senior positions
+   - `creative`: Design, marketing, creative roles
+5. **Add additional_info** for personalization:
+   - Why you're interested in the company
+   - Specific projects that relate
+   - Career goals alignment
+6. **Check quality metrics** in the output:
+   - Relevance score >70% = excellent
+   - 50-70% = good
+   - <50% = may need to improve resume or choose different job
+
+### Matching and Analysis Tips
+
+1. **Parse before matching** - matching requires structured data
+2. **Review matching skills** - these should be in your cover letter
+3. **Focus on relevant experience** - emphasize these sections
+4. **Check relevance scores**:
+   - 70%+ = Strong fit, definitely apply
+   - 50-70% = Moderate fit, apply with focused approach
+   - <50% = Weak fit, may want to skip or significantly prep
+5. **Use comprehensive analysis** for application strategy:
+   - Understand your strengths for this role
+   - Identify gaps to address
+   - Get AI recommendations on how to apply
 
 ## Support
 

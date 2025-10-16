@@ -16,12 +16,15 @@ from services.vector_db import VectorDBService
 from services.job_search import JobSearchService
 from services.cover_letter_generator import CoverLetterGenerator
 from services.resume_parser import ResumeParserService
+from services.rag_service import ResumeJobMatchingRAG, MultiResumeRAGSearch, JobSearchRAG
 from schemas import (
     JobCreate, JobResponse, JobListResponse,
     JobSearchRequest, JobSearchResponse, JobSearchResult,
     CoverLetterGenerateRequest, CoverLetterResponse, CoverLetterListResponse,
     ParseResumeRequest, ParsedResumeDataResponse, ResumeMatchResponse,
-    WorkExperience, Education, Project
+    WorkExperience, Education, Project,
+    RAGCoverLetterResponse, RecruitingRAGResponse, JobRecommendationResponse,
+    ComprehensiveMatchResponse, CandidateMatch, JobRecommendation
 )
 
 app = FastAPI(
@@ -1000,6 +1003,207 @@ async def match_resume_to_job(
         relevance_score=match_result['relevance_score'],
         relevant_experience=[WorkExperience(**exp) for exp in relevant_experience],
         relevant_projects=[Project(**proj) for proj in relevant_projects]
+    )
+
+
+# RAG Endpoints
+@app.post("/cover-letters/generate-rag/{resume_id}/{job_id}", 
+          response_model=RAGCoverLetterResponse,
+          summary="Generate cover letter using RAG",
+          description="Generate a cover letter using Retrieval-Augmented Generation for better quality")
+async def generate_cover_letter_rag(
+    resume_id: int,
+    job_id: int,
+    tone: str = "professional",
+    additional_info: str = "",
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Generate cover letter using RAG approach - retrieves only relevant resume sections
+    and uses focused context for better, more targeted generation.
+    """
+    rag_service = ResumeJobMatchingRAG(db)
+    result = await rag_service.generate_cover_letter_with_rag(
+        resume_id=resume_id,
+        job_id=job_id,
+        tone=tone,
+        additional_info=additional_info
+    )
+    
+    return RAGCoverLetterResponse(
+        content=result['content'],
+        matching_skills=result['matching_skills'],
+        relevance_score=result['relevance_score'],
+        relevant_sections_used=result['relevant_sections_used'],
+        rag_method="resume_job_matching"
+    )
+
+
+@app.post("/recruiting/find-candidates",
+          response_model=RecruitingRAGResponse,
+          summary="Find best candidates using RAG",
+          description="Search across all resumes to find best candidates for a job using RAG")
+async def find_best_candidates(
+    job_description: str,
+    top_k: int = 5,
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Multi-resume RAG search - finds best candidates by searching all resumes
+    and generating comprehensive analysis of matches.
+    """
+    rag_service = MultiResumeRAGSearch(db)
+    result = await rag_service.find_best_candidates(
+        job_description=job_description,
+        top_k=top_k
+    )
+    
+    # Extract job title from description (first line or up to 100 chars)
+    job_title = job_description.split('\n')[0][:100]
+    
+    return RecruitingRAGResponse(
+        candidates=[
+            CandidateMatch(
+                vector_db_id=c['vector_db_id'],
+                similarity_score=c['similarity_score'],
+                resume_preview=c['resume_preview'],
+                filename=c['filename']
+            ) for c in result['candidates']
+        ],
+        analysis=result['analysis'],
+        total_candidates=len(result['candidates']),
+        job_title=job_title,
+        rag_method="multi_resume_search"
+    )
+
+
+@app.post("/jobs/recommend/{resume_id}",
+          response_model=JobRecommendationResponse,
+          summary="Get personalized job recommendations",
+          description="Get personalized job recommendations for a resume using RAG")
+async def recommend_jobs(
+    resume_id: int,
+    top_k: int = 5,
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Job search RAG - finds best job matches for a candidate and generates
+    personalized recommendations with application tips.
+    """
+    rag_service = JobSearchRAG(db)
+    result = await rag_service.recommend_jobs(
+        resume_id=resume_id,
+        top_k=top_k
+    )
+    
+    return JobRecommendationResponse(
+        jobs=[
+            JobRecommendation(
+                vector_db_id=j['vector_db_id'],
+                similarity_score=j['similarity_score'],
+                title=j['title'],
+                company=j['company'],
+                description_preview=j['description_preview'],
+                matching_skills=j['matching_skills'],
+                skill_match_count=len(j['matching_skills'])
+            ) for j in result['jobs']
+        ],
+        recommendations=result['recommendations'],
+        total_jobs=len(result['jobs']),
+        candidate_name=result['candidate_name'],
+        rag_method="job_search"
+    )
+
+
+@app.post("/resumes/{resume_id}/comprehensive-match/{job_id}",
+          response_model=ComprehensiveMatchResponse,
+          summary="Get comprehensive match analysis with RAG",
+          description="Comprehensive matching analysis combining vector search and LLM analysis")
+async def comprehensive_match(
+    resume_id: int,
+    job_id: int,
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Comprehensive match using RAG - combines structural matching with AI-generated
+    analysis for deep insights into candidate-job fit.
+    """
+    rag_service = ResumeJobMatchingRAG(db)
+    
+    # Get resume and job
+    resume_result = await db.execute(select(Resume).filter(Resume.id == resume_id))
+    resume = resume_result.scalar_one_or_none()
+    if not resume:
+        raise HTTPException(status_code=404, detail="Resume not found")
+    
+    job_result = await db.execute(select(Job).filter(Job.id == job_id))
+    job = job_result.scalar_one_or_none()
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    
+    # Get parsed data
+    parsed_result = await db.execute(
+        select(ParsedResumeData).filter(ParsedResumeData.resume_id == resume_id)
+    )
+    parsed = parsed_result.scalar_one_or_none()
+    if not parsed:
+        raise HTTPException(status_code=404, detail="Resume not parsed. Please parse resume first.")
+    
+    # Extract relevant sections
+    parsed_dict = {
+        'first_name': parsed.first_name,
+        'last_name': parsed.last_name,
+        'email': parsed.email,
+        'phone': parsed.phone,
+        'skills': parsed.skills or [],
+        'work_experience': parsed.work_experience or [],
+        'education': parsed.education or [],
+        'projects': parsed.projects or []
+    }
+    
+    job_description = f"{job.title} {job.description} {job.requirements or ''}"
+    
+    # Extract relevant sections
+    relevant_experience = rag_service._extract_relevant_experience(parsed_dict, job_description)
+    relevant_projects = rag_service._extract_relevant_projects(parsed_dict, job_description)
+    matching_skills = rag_service._extract_relevant_skills(parsed_dict, job_description)
+    
+    # Calculate relevance score
+    total_skills = len(parsed_dict.get('skills', []))
+    relevance_score = len(matching_skills) / total_skills if total_skills > 0 else 0.0
+    
+    # Generate AI analysis
+    context = f"""
+Job: {job.title} at {job.company}
+Requirements: {job.requirements or 'Not specified'}
+
+Candidate: {parsed.first_name} {parsed.last_name}
+Matching Skills: {', '.join(matching_skills)}
+Relevant Experience: {len(relevant_experience)} positions
+Relevant Projects: {len(relevant_projects)} projects
+Skill Match Rate: {relevance_score:.1%}
+"""
+    
+    prompt = f"""Based on this candidate-job match, provide a comprehensive analysis:
+
+{context}
+
+Provide analysis covering:
+1. Overall fit assessment
+2. Key strengths for this role
+3. Potential gaps or areas for growth
+4. Recommendation (strong fit / moderate fit / weak fit)
+"""
+    
+    analysis = await rag_service._call_ollama(prompt)
+    
+    return ComprehensiveMatchResponse(
+        relevance_score=relevance_score,
+        matching_skills=matching_skills,
+        analysis=analysis,
+        relevant_experience_count=len(relevant_experience),
+        relevant_projects_count=len(relevant_projects),
+        rag_method="comprehensive_analysis"
     )
 
 
