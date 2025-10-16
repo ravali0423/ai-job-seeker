@@ -80,9 +80,9 @@ Before using this tool, ensure:
 
 ## Available Functions
 
-The tool provides 8 comprehensive functions:
+The tool provides 13 comprehensive functions:
 
-### Resume Management (2 functions)
+### Resume Management (5 functions)
 
 - **`upload_resume(file_path: str)`**
 
@@ -91,8 +91,45 @@ The tool provides 8 comprehensive functions:
   - Returns resume ID for later use
 
 - **`list_resumes()`**
+
   - View all uploaded resumes
   - Shows ID, filename, size, and upload date
+  - Includes download URLs for each resume
+
+- **`search_resumes(query: str, n_results: int)`**
+
+  - **NEW!** Semantic search across all resumes
+  - Uses vector embeddings to find matches
+  - Search by skills, experience, role, or keywords
+  - Returns similarity scores (0-100%)
+  - Perfect for finding candidates or similar resumes
+
+- **`download_resume(resume_id: int, save_path: str)`**
+
+  - Download original resume file
+  - Returns file path or download URL
+  - Useful for viewing uploaded resumes
+
+- **`parse_resume(resume_id: int, job_context: str)`**
+  - Extract structured data from resume using AI
+  - Extracts: name, email, phone, skills, experience, education, projects
+  - Optional job context for tailored parsing
+  - Returns comprehensive structured data
+
+### Resume Parsing & Matching (2 functions)
+
+- **`get_parsed_resume(resume_id: int)`**
+
+  - Retrieve previously parsed resume data
+  - Shows all extracted fields
+  - Must parse resume first
+
+- **`match_resume_to_job(resume_id: int, job_id: int)`**
+  - **NEW!** Analyze resume-job compatibility
+  - Returns relevance score (0-100)
+  - Shows matching skills
+  - Identifies relevant experience and projects
+  - Helps prioritize job applications
 
 ### Job Search (3 functions)
 
@@ -132,7 +169,7 @@ The tool provides 8 comprehensive functions:
 
 ## Example Usage in OpenWebUI
 
-### Example 1: Complete Job Application Flow
+### Example 1: Complete Job Application Flow with Resume Parsing
 
 **User**: "Help me apply for a Python developer job"
 
@@ -143,27 +180,112 @@ The tool provides 8 comprehensive functions:
    upload_resume('/path/to/your/resume.pdf')"
 
 2. After upload: "Great! Your resume (ID #1) has been processed.
-   Let me search for Python developer jobs..."
+   Let me parse it to extract your skills and experience..."
+
+   Calls: parse_resume(resume_id=1)
+
+3. "I've extracted your information:
+   - Name: John Doe
+   - Skills: Python, FastAPI, Docker, AWS, React
+   - 5 years of experience
+   - 3 relevant projects
+
+   Now let me search for Python developer jobs..."
 
    Calls: search_jobs("Python developer", location="Remote", n_results=10)
 
-3. "I found 10 Python developer positions. Here are the top matches:
-   [Shows job listings]
+4. "I found 10 Python developer positions. Let me match your resume
+   to the top job..."
 
-   Which job interests you? I can save it and generate a cover letter."
+   Calls: match_resume_to_job(resume_id=1, job_id=1)
 
-4. User: "Save the first one"
+5. "Great news! You have an 85% match with 'Senior Python Developer at Tech Corp'
+   - Matching skills: Python, FastAPI, Docker, AWS
+   - 2 highly relevant projects
+   - 1 directly relevant work experience
 
-   Calls: save_job(title="Senior Python Developer",
-                   company="Tech Corp",
-                   description="...", ...)
+   Shall I generate a cover letter for this position?"
 
-5. "Job saved as ID #1. Generating your personalized cover letter..."
+6. User: "Yes, please!"
 
    Calls: generate_cover_letter(resume_id=1, job_id=1, tone="professional")
 
-6. "Here's your custom cover letter:
+7. "Here's your custom cover letter highlighting your matching skills
+   and relevant experience:
    [Shows generated cover letter]"
+```
+
+### Example 2: Parse and Analyze Resume
+
+**User**: "Parse my resume and show me what skills you found"
+
+**Assistant**:
+
+```
+Calls: parse_resume(resume_id=1)
+
+Returns:
+- Personal Info: Name, email, phone, location
+- 15 Technical Skills: Python, JavaScript, React, etc.
+- 5 Work Experiences with details
+- 3 Projects with technologies
+- Education and certifications
+```
+
+### Example 3: Smart Job Matching
+
+**User**: "Which jobs match my resume best?"
+
+**Assistant**:
+
+```
+First calls: get_parsed_resume(resume_id=1)
+Then calls: list_jobs()
+
+For each job:
+  Calls: match_resume_to_job(resume_id=1, job_id=X)
+
+Returns: Ranked list of jobs with relevance scores:
+- Job #5: 92% match (Excellent!)
+- Job #3: 78% match (Good)
+- Job #1: 65% match (Moderate)
+```
+
+### Example 4: Search Resumes by Skills
+
+**User**: "Find resumes with Python and AWS experience"
+
+**Assistant**:
+
+```
+Calls: search_resumes("Python AWS cloud experience", n_results=10)
+
+Returns:
+🎯 Resume #3: 87% match (Excellent) - "Senior_Python_Developer.pdf"
+✅ Resume #1: 72% match (Good) - "Fullstack_Engineer_Resume.pdf"
+👍 Resume #5: 58% match (Moderate) - "DevOps_Resume.pdf"
+
+Shows preview of resume content and similarity scores
+```
+
+### Example 5: Find Candidates for a Role
+
+**User**: "Find the best resumes for a machine learning engineer position"
+
+**Assistant**:
+
+```
+Calls: search_resumes("machine learning engineer data science TensorFlow PyTorch", n_results=5)
+
+Returns top 5 matching resumes with:
+- Similarity scores
+- Resume previews
+- Upload dates
+- Resume IDs for further analysis
+
+Then can:
+- Parse each resume: parse_resume(resume_id)
+- Match to specific job: match_resume_to_job(resume_id, job_id)
 ```
 
 ### Example 2: Quick Job Search
@@ -233,6 +355,37 @@ Returns: List of all previously generated cover letters with previews
 - `tone` (optional): "professional" (default), "enthusiastic", or "formal"
 - `additional_info` (optional): Extra details to include
 
+### parse_resume
+
+- `resume_id` (required): ID from upload_resume or list_resumes
+- `job_context` (optional): Job description to tailor parsing
+
+### get_parsed_resume
+
+- `resume_id` (required): ID from list_resumes
+
+### match_resume_to_job
+
+- `resume_id` (required): ID from list_resumes (must be parsed first)
+- `job_id` (required): ID from search_jobs or list_jobs
+
+### download_resume
+
+- `resume_id` (required): ID from list_resumes
+- `save_path` (optional): Directory to save file
+
+### search_resumes
+
+- `query` (required): Search query (skills, experience, role, keywords)
+- `n_results` (optional): Number of results (default: 5, max: 20)
+
+**Example queries:**
+
+- "Python developer with AWS experience"
+- "Machine learning engineer with PhD"
+- "5 years full stack development React Node.js"
+- "Data scientist pandas scikit-learn"
+
 ## Troubleshooting
 
 ### "Error: Could not connect to API"
@@ -266,10 +419,14 @@ Returns: List of all previously generated cover letters with previews
 ## Tips for Best Results
 
 1. **Upload resume first** before searching for jobs
-2. **Save interesting jobs** to generate targeted cover letters
-3. **Use specific keywords** in job searches
-4. **Try different tones** for cover letters to match company culture
-5. **Provide additional context** when generating cover letters for better personalization
+2. **Parse your resume** to extract structured data for better matching
+3. **Use match_resume_to_job** to find the best opportunities
+4. **Save interesting jobs** to generate targeted cover letters
+5. **Use specific keywords** in job searches
+6. **Try different tones** for cover letters to match company culture
+7. **Provide additional context** when generating cover letters for better personalization
+8. **Check relevance scores** before applying - focus on 60%+ matches
+9. **Highlight matching skills** from the match analysis in your applications
 
 ## Support
 

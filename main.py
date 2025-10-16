@@ -9,16 +9,19 @@ from datetime import datetime
 import uuid
 
 from database import get_db, init_db
-from models import Resume, Job, CoverLetter
+from models import Resume, Job, CoverLetter, ParsedResumeData
 from config import get_settings
 from services.resume_processor import ResumeProcessor
 from services.vector_db import VectorDBService
 from services.job_search import JobSearchService
 from services.cover_letter_generator import CoverLetterGenerator
+from services.resume_parser import ResumeParserService
 from schemas import (
     JobCreate, JobResponse, JobListResponse,
     JobSearchRequest, JobSearchResponse, JobSearchResult,
-    CoverLetterGenerateRequest, CoverLetterResponse, CoverLetterListResponse
+    CoverLetterGenerateRequest, CoverLetterResponse, CoverLetterListResponse,
+    ParseResumeRequest, ParsedResumeDataResponse, ResumeMatchResponse,
+    WorkExperience, Education, Project
 )
 
 app = FastAPI(
@@ -31,6 +34,7 @@ settings = get_settings()
 vector_db = VectorDBService()
 job_search_service = JobSearchService()
 cover_letter_generator = CoverLetterGenerator()
+resume_parser_service = ResumeParserService()
 
 # Ensure upload directory exists
 os.makedirs(settings.upload_dir, exist_ok=True)
@@ -775,6 +779,227 @@ async def get_cover_letter(
         model_used=cover_letter.model_used,
         job_title=job.title,
         company_name=job.company
+    )
+
+
+# ==================== RESUME PARSING ENDPOINTS ====================
+
+@app.post("/resumes/{resume_id}/parse", response_model=ParsedResumeDataResponse, tags=["Resume Parsing"])
+async def parse_resume(
+    resume_id: int,
+    request: ParseResumeRequest,
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Parse a resume to extract structured data (name, email, skills, experience, etc.)
+    
+    This endpoint uses AI (Ollama) when available, with regex fallback.
+    The parsed data is saved to the database for future use.
+    
+    Parameters:
+    - resume_id: ID of the resume to parse
+    - job_context: Optional job description to tailor the parsing
+    
+    Returns structured resume data including:
+    - Personal information (name, email, phone, location)
+    - Social URLs (LinkedIn, GitHub, portfolio)
+    - Skills (technical and soft)
+    - Work experience
+    - Education
+    - Projects
+    - Certifications
+    """
+    # Get the resume
+    result = await db.execute(select(Resume).where(Resume.id == int(resume_id)))
+    resume = result.scalar_one_or_none()
+    
+    if not resume:
+        raise HTTPException(
+            status_code=404, 
+            detail=f"Resume with ID {resume_id} not found. Use GET /resumes to see available resumes."
+        )
+    
+    # Check if already parsed (delete old parsing if exists)
+    existing_parsed = await db.execute(
+        select(ParsedResumeData).where(ParsedResumeData.resume_id == resume_id)
+    )
+    existing = existing_parsed.scalar_one_or_none()
+    if existing:
+        await db.delete(existing)
+        await db.commit()
+    
+    # Get job context if provided
+    job_context = request.job_context
+    
+    # Parse the resume
+    try:
+        processor = ResumeProcessor()
+        resume_text = processor.extract_text(resume.file_path, resume.file_type)
+        
+        parsed_data = resume_parser_service.parse_resume(resume_text, job_context)
+        
+        # Create new parsed data record
+        new_parsed = ParsedResumeData(
+            resume_id=resume_id,
+            first_name=parsed_data.get('first_name'),
+            last_name=parsed_data.get('last_name'),
+            email=parsed_data.get('email'),
+            phone=parsed_data.get('phone'),
+            location=parsed_data.get('location'),
+            linkedin_url=parsed_data.get('linkedin_url'),
+            github_url=parsed_data.get('github_url'),
+            portfolio_url=parsed_data.get('portfolio_url'),
+            summary=parsed_data.get('summary'),
+            technical_skills=parsed_data.get('technical_skills', []),
+            soft_skills=parsed_data.get('soft_skills', []),
+            work_experience=parsed_data.get('work_experience', []),
+            education=parsed_data.get('education', []),
+            projects=parsed_data.get('projects', []),
+            certifications=parsed_data.get('certifications', []),
+            years_of_experience=parsed_data.get('years_of_experience'),
+            parser_version="1.0"
+        )
+        
+        db.add(new_parsed)
+        await db.commit()
+        await db.refresh(new_parsed)
+        
+        return ParsedResumeDataResponse(
+            id=new_parsed.id,
+            resume_id=new_parsed.resume_id,
+            first_name=new_parsed.first_name,
+            last_name=new_parsed.last_name,
+            email=new_parsed.email,
+            phone=new_parsed.phone,
+            location=new_parsed.location,
+            linkedin_url=new_parsed.linkedin_url,
+            github_url=new_parsed.github_url,
+            portfolio_url=new_parsed.portfolio_url,
+            summary=new_parsed.summary,
+            technical_skills=new_parsed.technical_skills or [],
+            soft_skills=new_parsed.soft_skills or [],
+            work_experience=[WorkExperience(**exp) for exp in (new_parsed.work_experience or [])],
+            education=[Education(**edu) for edu in (new_parsed.education or [])],
+            projects=[Project(**proj) for proj in (new_parsed.projects or [])],
+            certifications=new_parsed.certifications or [],
+            years_of_experience=new_parsed.years_of_experience,
+            parsed_timestamp=new_parsed.parsed_timestamp.isoformat(),
+            parser_version=new_parsed.parser_version
+        )
+        
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Error parsing resume: {str(e)}")
+
+
+@app.get("/resumes/{resume_id}/parsed-data", response_model=ParsedResumeDataResponse, tags=["Resume Parsing"])
+async def get_parsed_resume_data(
+    resume_id: int,
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Get the parsed structured data for a resume
+    
+    This endpoint returns previously parsed resume data.
+    If the resume hasn't been parsed yet, returns 404.
+    
+    Use POST /resumes/{resume_id}/parse to parse a resume first.
+    """
+    result = await db.execute(
+        select(ParsedResumeData).where(ParsedResumeData.resume_id == resume_id)
+    )
+    parsed_data = result.scalar_one_or_none()
+    
+    if not parsed_data:
+        raise HTTPException(
+            status_code=404,
+            detail=f"No parsed data found for resume {resume_id}. Use POST /resumes/{resume_id}/parse to parse the resume first."
+        )
+    
+    return ParsedResumeDataResponse(
+        id=parsed_data.id,
+        resume_id=parsed_data.resume_id,
+        first_name=parsed_data.first_name,
+        last_name=parsed_data.last_name,
+        email=parsed_data.email,
+        phone=parsed_data.phone,
+        location=parsed_data.location,
+        linkedin_url=parsed_data.linkedin_url,
+        github_url=parsed_data.github_url,
+        portfolio_url=parsed_data.portfolio_url,
+        summary=parsed_data.summary,
+        technical_skills=parsed_data.technical_skills or [],
+        soft_skills=parsed_data.soft_skills or [],
+        work_experience=[WorkExperience(**exp) for exp in (parsed_data.work_experience or [])],
+        education=[Education(**edu) for edu in (parsed_data.education or [])],
+        projects=[Project(**proj) for proj in (parsed_data.projects or [])],
+        certifications=parsed_data.certifications or [],
+        years_of_experience=parsed_data.years_of_experience,
+        parsed_timestamp=parsed_data.parsed_timestamp.isoformat(),
+        parser_version=parsed_data.parser_version
+    )
+
+
+@app.post("/resumes/{resume_id}/match-job/{job_id}", response_model=ResumeMatchResponse, tags=["Resume Parsing"])
+async def match_resume_to_job(
+    resume_id: int,
+    job_id: int,
+    db: AsyncSession = Depends(get_db)
+):
+    """
+    Match a parsed resume to a job posting
+    
+    This endpoint analyzes how well a resume matches a job by:
+    - Comparing skills from the resume to job requirements
+    - Finding relevant work experiences
+    - Finding relevant projects
+    - Calculating a relevance score (0-100)
+    
+    The resume must be parsed first using POST /resumes/{resume_id}/parse.
+    """
+    # Get parsed resume data
+    parsed_result = await db.execute(
+        select(ParsedResumeData).where(ParsedResumeData.resume_id == resume_id)
+    )
+    parsed_data = parsed_result.scalar_one_or_none()
+    
+    if not parsed_data:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Resume {resume_id} has not been parsed yet. Use POST /resumes/{resume_id}/parse first."
+        )
+    
+    # Get job
+    job_result = await db.execute(select(Job).where(Job.id == job_id))
+    job = job_result.scalar_one_or_none()
+    
+    if not job:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Job with ID {job_id} not found. Use GET /jobs to see available jobs."
+        )
+    
+    # Convert parsed data to dict for matching
+    parsed_dict = {
+        'technical_skills': parsed_data.technical_skills or [],
+        'soft_skills': parsed_data.soft_skills or [],
+        'work_experience': parsed_data.work_experience or [],
+        'projects': parsed_data.projects or []
+    }
+    
+    job_description = f"{job.title} {job.description} {job.requirements or ''}"
+    
+    # Perform matching
+    match_result = resume_parser_service.match_skills_to_job(parsed_dict, job_description)
+    relevant_experience = resume_parser_service.extract_relevant_experience(parsed_dict, job_description)
+    relevant_projects = resume_parser_service.extract_relevant_projects(parsed_dict, job_description)
+    
+    return ResumeMatchResponse(
+        matching_skills=match_result['matching_skills'],
+        total_resume_skills=match_result['total_resume_skills'],
+        matching_count=match_result['matching_count'],
+        relevance_score=match_result['relevance_score'],
+        relevant_experience=[WorkExperience(**exp) for exp in relevant_experience],
+        relevant_projects=[Project(**proj) for proj in relevant_projects]
     )
 
 

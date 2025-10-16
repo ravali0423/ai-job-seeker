@@ -18,6 +18,7 @@ services:
       - VECTOR_DB_DIR=/app/vector_db
       - EMBEDDING_MODEL=sentence-transformers/all-MiniLM-L6-v2
       - OLLAMA_BASE_URL=http://host.docker.internal:11434
+      # - OLLAMA_BASE_URL=https://unteamed-coercive-mae.ngrok-free.dev
       - JSEARCH_API_KEY=${JSEARCH_API_KEY}
       - JSEARCH_API_URL=https://jsearch.p.rapidapi.com/search
       - JSEARCH_API_HOST=jsearch.p.rapidapi.com
@@ -44,6 +45,7 @@ services:
       # Mount the tool directly into OpenWebUI
       - ./tools/ai_job_seeker.py:/app/backend/data/functions/ai_job_seeker.py
     environment:
+      # - OLLAMA_BASE_URL=https://unteamed-coercive-mae.ngrok-free.dev
       - OLLAMA_BASE_URL=http://host.docker.internal:11434
       - WEBUI_SECRET_KEY=${WEBUI_SECRET_KEY:-secret-key-change-me}
       - AI_JOB_SEEKER_API_URL=http://ai-job-seeker-api:8000

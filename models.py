@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, DateTime, Text, Float, ForeignKey
+from sqlalchemy import Column, Integer, String, DateTime, Text, Float, ForeignKey, JSON
 from sqlalchemy.orm import relationship
 from datetime import datetime
 from database import Base
@@ -19,9 +19,59 @@ class Resume(Base):
     
     # Relationships
     cover_letters = relationship("CoverLetter", back_populates="resume", cascade="all, delete-orphan")
+    parsed_data = relationship("ParsedResumeData", back_populates="resume", uselist=False, cascade="all, delete-orphan")
     
     def __repr__(self):
         return f"<Resume(id={self.id}, filename={self.filename}, uploaded={self.upload_timestamp})>"
+
+
+class ParsedResumeData(Base):
+    __tablename__ = "parsed_resume_data"
+    
+    id = Column(Integer, primary_key=True, index=True)
+    resume_id = Column(Integer, ForeignKey("resumes.id"), nullable=False, unique=True)
+    
+    # Personal Information
+    first_name = Column(String)
+    last_name = Column(String)
+    email = Column(String, index=True)
+    phone = Column(String)
+    location = Column(String)
+    linkedin_url = Column(String)
+    github_url = Column(String)
+    portfolio_url = Column(String)
+    
+    # Professional Summary
+    summary = Column(Text)
+    
+    # Skills - stored as JSON array
+    technical_skills = Column(JSON)  # ["Python", "FastAPI", "Docker"]
+    soft_skills = Column(JSON)  # ["Leadership", "Communication"]
+    
+    # Experience - stored as JSON array of objects
+    work_experience = Column(JSON)  # [{"title": "...", "company": "...", "duration": "...", "description": "..."}]
+    
+    # Education - stored as JSON array of objects
+    education = Column(JSON)  # [{"degree": "...", "school": "...", "year": "...", "gpa": "..."}]
+    
+    # Projects - stored as JSON array of objects
+    projects = Column(JSON)  # [{"name": "...", "description": "...", "technologies": [...]}]
+    
+    # Certifications
+    certifications = Column(JSON)  # ["AWS Certified", "Google Cloud Professional"]
+    
+    # Years of experience (calculated)
+    years_of_experience = Column(Float)
+    
+    # Metadata
+    parsed_timestamp = Column(DateTime, default=datetime.utcnow, nullable=False)
+    parser_version = Column(String, default="1.0")
+    
+    # Relationship
+    resume = relationship("Resume", back_populates="parsed_data")
+    
+    def __repr__(self):
+        return f"<ParsedResumeData(resume_id={self.resume_id}, name={self.first_name} {self.last_name})>"
 
 
 class Job(Base):

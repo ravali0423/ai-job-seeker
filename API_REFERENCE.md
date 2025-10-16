@@ -284,6 +284,120 @@ if jobs['results']:
 }
 ```
 
+### Parsed Resume Data Response
+
+```typescript
+{
+  id: number;
+  resume_id: number;
+  first_name?: string;
+  last_name?: string;
+  email?: string;
+  phone?: string;
+  location?: string;
+  linkedin_url?: string;
+  github_url?: string;
+  portfolio_url?: string;
+  summary?: string;
+  technical_skills: Array<string>;
+  soft_skills: Array<string>;
+  work_experience: Array<{
+    title: string;
+    company: string;
+    duration?: string;
+    location?: string;
+    description?: string;
+    achievements: Array<string>;
+  }>;
+  education: Array<{
+    degree: string;
+    field?: string;
+    school: string;
+    year?: string;
+    gpa?: string;
+    location?: string;
+  }>;
+  projects: Array<{
+    name: string;
+    description?: string;
+    technologies: Array<string>;
+    url?: string;
+  }>;
+  certifications: Array<string>;
+  years_of_experience?: number;
+  parsed_timestamp: string;
+  parser_version?: string;
+}
+```
+
+### Resume Match Response
+
+```typescript
+{
+  matching_skills: Array<string>;
+  total_resume_skills: number;
+  matching_count: number;
+  relevance_score: number;
+  relevant_experience: Array<WorkExperience>;
+  relevant_projects: Array<Project>;
+}
+```
+
+## Resume Parsing Endpoints
+
+### Parse Resume
+
+**Endpoint:** `POST /resumes/{resume_id}/parse`
+
+**Description:** Extract structured data from a resume using AI (Ollama) or regex fallback.
+
+**Request Body:**
+
+```json
+{
+  "resume_id": 1,
+  "job_context": "Optional job description to tailor parsing"
+}
+```
+
+**Response:** See Parsed Resume Data Response above
+
+**Example:**
+
+```bash
+curl -X POST "http://localhost:8000/resumes/1/parse" \
+  -H "Content-Type: application/json" \
+  -d '{"resume_id": 1}'
+```
+
+### Get Parsed Resume Data
+
+**Endpoint:** `GET /resumes/{resume_id}/parsed-data`
+
+**Description:** Retrieve previously parsed resume data.
+
+**Response:** See Parsed Resume Data Response above
+
+**Example:**
+
+```bash
+curl "http://localhost:8000/resumes/1/parsed-data"
+```
+
+### Match Resume to Job
+
+**Endpoint:** `POST /resumes/{resume_id}/match-job/{job_id}`
+
+**Description:** Analyze how well a resume matches a job posting.
+
+**Response:** See Resume Match Response above
+
+**Example:**
+
+```bash
+curl -X POST "http://localhost:8000/resumes/1/match-job/5"
+```
+
 ## Error Responses
 
 All endpoints return consistent error responses:
@@ -315,3 +429,5 @@ Common HTTP status codes:
 ## Interactive Documentation
 
 Visit `http://localhost:8000/docs` for interactive Swagger UI where you can test all endpoints directly in your browser!
+
+For detailed resume parsing documentation, see [RESUME_PARSING.md](RESUME_PARSING.md).

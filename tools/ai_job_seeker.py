@@ -3,8 +3,8 @@ title: AI Job Seeker Assistant
 author: AI Job Seeker Team
 author_url: https://github.com/ai-job-seeker
 funding_url: https://github.com/ai-job-seeker
-version: 1.0.0
-description: Complete job application assistant - upload resumes, search jobs, and generate custom cover letters
+version: 2.0.0
+description: Complete job application assistant - upload resumes, search resumes by skills/experience, parse structured data (name, skills, experience), search jobs, match resumes to jobs, and generate custom cover letters
 """
 
 import os
@@ -247,6 +247,111 @@ Please:
 
 **Alternative**: Access the download URL directly:
 {self.base_url}/resumes/{resume_id}/download"""
+    
+    def search_resumes(self, query: str, n_results: int = 5) -> str:
+        """
+        Search for resumes using semantic similarity search.
+        Uses vector embeddings to find resumes matching the query.
+        
+        :param query: Search query (e.g., "Python developer with AWS experience", "Machine learning engineer")
+        :param n_results: Number of results to return (default: 5, max: 20)
+        :return: List of matching resumes with similarity scores.
+        
+        **Use cases:**
+        - Find resumes with specific skills: "Python, FastAPI, Docker"
+        - Search by experience: "5 years software engineering"
+        - Search by role: "Senior data scientist"
+        - Find candidates: "Machine learning researcher with publications"
+        
+        **Example:**
+        ```
+        search_resumes("Python developer with cloud experience", n_results=5)
+        ```
+        """
+        if not query:
+            return """❌ Error: Please provide a search query.
+
+**Examples:**
+- search_resumes("Python developer with AWS")
+- search_resumes("Data scientist with machine learning")
+- search_resumes("Full stack engineer React Node.js")
+- search_resumes("5 years backend development experience")"""
+        
+        try:
+            # Cap results at reasonable limit
+            n_results = min(max(1, n_results), 20)
+            
+            response = requests.post(
+                f"{self.base_url}/search-resumes/",
+                params={"query": query, "n_results": n_results},
+                timeout=15
+            )
+            
+            if response.status_code == 200:
+                data = response.json()
+                
+                if data['results_count'] == 0:
+                    return f"""🔍 No resumes found matching: "{query}"
+
+**Try:**
+1. Use broader search terms
+2. Search for specific skills or technologies
+3. Check if resumes are uploaded: list_resumes()
+
+**Example searches:**
+- "Python" (broader)
+- "software engineer" (job title)
+- "AWS cloud" (specific skill)"""
+                
+                result = f"""🔍 **Found {data['results_count']} resume(s) matching: "{query}"**
+
+"""
+                
+                for i, resume in enumerate(data['results'], 1):
+                    similarity_pct = resume['similarity_score'] * 100
+                    
+                    # Add match quality indicator
+                    if similarity_pct >= 80:
+                        match_emoji = "🎯"
+                        match_quality = "Excellent match"
+                    elif similarity_pct >= 60:
+                        match_emoji = "✅"
+                        match_quality = "Good match"
+                    elif similarity_pct >= 40:
+                        match_emoji = "👍"
+                        match_quality = "Moderate match"
+                    else:
+                        match_emoji = "📄"
+                        match_quality = "Weak match"
+                    
+                    result += f"""**{i}. {resume['filename']}** {match_emoji}
+🆔 Resume ID: #{resume.get('resume_id', 'N/A')}
+📊 Similarity: {similarity_pct:.1f}% ({match_quality})
+📅 Uploaded: {resume.get('upload_timestamp', 'Unknown')}
+📝 Preview: {resume.get('text_preview', 'No preview available')}
+
+"""
+                
+                result += "---\n\n💡 **Next Steps:**\n"
+                result += "1. Parse a resume to see detailed info: parse_resume(resume_id)\n"
+                result += "2. Download a resume: download_resume(resume_id)\n"
+                result += "3. Match to a job: match_resume_to_job(resume_id, job_id)\n"
+                
+                return result
+                
+            else:
+                error_detail = response.json().get('detail', response.text) if response.content else 'Unknown error'
+                return f"❌ Error searching resumes: {response.status_code} - {error_detail}"
+                
+        except requests.exceptions.ConnectionError:
+            return f"""❌ Connection Error: Could not connect to the API server at {self.base_url}
+
+**Troubleshooting:**
+- Check if the API server is running
+- Verify the URL is correct (currently: {self.base_url})
+- Ensure network connectivity is working"""
+        except Exception as e:
+            return f"❌ Error searching resumes: {str(e)}"
     
     def search_jobs(
         self,
@@ -635,3 +740,356 @@ Use list_jobs() to see available jobs and their IDs."""
                 
         except Exception as e:
             return f"Error retrieving cover letter: {str(e)}"
+    
+    def parse_resume(self, resume_id: int, job_context: Optional[str] = None) -> str:
+        """
+        Parse a resume to extract structured data like name, email, skills, experience, projects, etc.
+        This uses AI (Ollama) when available, with regex fallback for basic extraction.
+        
+        :param resume_id: ID of the resume to parse (get from list_resumes)
+        :param job_context: Optional job description to tailor the parsing
+        :return: Structured resume data including personal info, skills, experience, education, and projects.
+        
+        **Before using this function:**
+        1. Use list_resumes() to find your resume_id
+        2. Then call: parse_resume(resume_id=1)
+        3. Optionally provide job context: parse_resume(resume_id=1, job_context="Python developer role...")
+        """
+        if not resume_id:
+            return """❌ Error: resume_id is required.
+
+**How to find Resume ID:**
+1. Use: list_resumes()
+2. Find the Resume ID from the list
+3. Then: parse_resume(resume_id=1)
+
+**Example:**
+```
+# First, see available resumes
+list_resumes()
+
+# Then parse one
+parse_resume(resume_id=1)
+```"""
+        
+        try:
+            payload = {
+                "resume_id": resume_id
+            }
+            
+            if job_context:
+                payload["job_context"] = job_context
+            
+            response = requests.post(
+                f"{self.base_url}/resumes/{resume_id}/parse",
+                json=payload,
+                timeout=60  # Longer timeout for AI parsing
+            )
+            
+            if response.status_code == 200:
+                data = response.json()
+                
+                result = f"""✅ **Resume Parsed Successfully!**
+
+**Parsed Data ID**: #{data['id']}
+**Resume ID**: #{data['resume_id']}
+**Parser Version**: {data['parser_version']}
+**Parsed**: {data['parsed_timestamp']}
+
+---
+
+📋 **PERSONAL INFORMATION**
+"""
+                if data.get('first_name') or data.get('last_name'):
+                    result += f"**Name**: {data.get('first_name', '')} {data.get('last_name', '')}\n"
+                if data.get('email'):
+                    result += f"**Email**: {data['email']}\n"
+                if data.get('phone'):
+                    result += f"**Phone**: {data['phone']}\n"
+                if data.get('location'):
+                    result += f"**Location**: {data['location']}\n"
+                
+                if data.get('linkedin_url') or data.get('github_url') or data.get('portfolio_url'):
+                    result += f"\n🔗 **SOCIAL PROFILES**\n"
+                    if data.get('linkedin_url'):
+                        result += f"**LinkedIn**: {data['linkedin_url']}\n"
+                    if data.get('github_url'):
+                        result += f"**GitHub**: {data['github_url']}\n"
+                    if data.get('portfolio_url'):
+                        result += f"**Portfolio**: {data['portfolio_url']}\n"
+                
+                if data.get('summary'):
+                    result += f"\n📝 **PROFESSIONAL SUMMARY**\n{data['summary']}\n"
+                
+                if data.get('years_of_experience'):
+                    result += f"\n⏱️ **Total Experience**: {data['years_of_experience']} years\n"
+                
+                if data.get('technical_skills'):
+                    result += f"\n🛠️ **TECHNICAL SKILLS** ({len(data['technical_skills'])})\n"
+                    result += ", ".join(data['technical_skills']) + "\n"
+                
+                if data.get('soft_skills'):
+                    result += f"\n💡 **SOFT SKILLS** ({len(data['soft_skills'])})\n"
+                    result += ", ".join(data['soft_skills']) + "\n"
+                
+                if data.get('work_experience'):
+                    result += f"\n💼 **WORK EXPERIENCE** ({len(data['work_experience'])} positions)\n"
+                    for i, exp in enumerate(data['work_experience'], 1):
+                        result += f"\n**{i}. {exp.get('title', 'N/A')}** at **{exp.get('company', 'N/A')}**\n"
+                        if exp.get('duration'):
+                            result += f"   📅 {exp['duration']}\n"
+                        if exp.get('location'):
+                            result += f"   📍 {exp['location']}\n"
+                        if exp.get('description'):
+                            result += f"   📝 {exp['description'][:100]}...\n"
+                        if exp.get('achievements'):
+                            result += f"   🏆 Achievements: {len(exp['achievements'])}\n"
+                
+                if data.get('education'):
+                    result += f"\n🎓 **EDUCATION** ({len(data['education'])} entries)\n"
+                    for i, edu in enumerate(data['education'], 1):
+                        result += f"\n**{i}. {edu.get('degree', 'N/A')}**"
+                        if edu.get('field'):
+                            result += f" in {edu['field']}"
+                        result += f"\n   🏫 {edu.get('school', 'N/A')}\n"
+                        if edu.get('year'):
+                            result += f"   📅 {edu['year']}\n"
+                        if edu.get('gpa'):
+                            result += f"   📊 GPA: {edu['gpa']}\n"
+                
+                if data.get('projects'):
+                    result += f"\n🚀 **PROJECTS** ({len(data['projects'])} projects)\n"
+                    for i, proj in enumerate(data['projects'], 1):
+                        result += f"\n**{i}. {proj.get('name', 'N/A')}**\n"
+                        if proj.get('description'):
+                            result += f"   📝 {proj['description'][:100]}...\n"
+                        if proj.get('technologies'):
+                            result += f"   🛠️ Tech: {', '.join(proj['technologies'])}\n"
+                        if proj.get('url'):
+                            result += f"   🔗 {proj['url']}\n"
+                
+                if data.get('certifications'):
+                    result += f"\n📜 **CERTIFICATIONS** ({len(data['certifications'])})\n"
+                    for cert in data['certifications']:
+                        result += f"- {cert}\n"
+                
+                result += "\n---\n\n💡 **Next Steps:**\n"
+                result += "1. Use get_parsed_resume(resume_id) to view parsed data anytime\n"
+                result += "2. Use match_resume_to_job(resume_id, job_id) to see how well this resume matches a job\n"
+                result += "3. Generate tailored cover letters with this structured data!\n"
+                
+                return result
+                
+            elif response.status_code == 404:
+                return f"""❌ Resume ID #{resume_id} not found.
+
+Use list_resumes() to see available resumes and their IDs."""
+            else:
+                error_detail = response.json().get('detail', response.text) if response.content else 'Unknown error'
+                return f"❌ Error parsing resume: {response.status_code} - {error_detail}"
+                
+        except requests.exceptions.Timeout:
+            return """❌ Request timed out while parsing resume.
+
+**Possible causes:**
+- AI model (Ollama) is processing the resume
+- Network connection is slow
+- Resume file is very large
+
+**Try:**
+1. Wait a moment and try again
+2. Check if Ollama is running: http://localhost:11434
+3. The system will fall back to regex parsing if AI is unavailable"""
+        except Exception as e:
+            return f"❌ Error parsing resume: {str(e)}"
+    
+    def get_parsed_resume(self, resume_id: int) -> str:
+        """
+        Get previously parsed resume data.
+        Returns structured information that was extracted from the resume.
+        
+        :param resume_id: ID of the resume (get from list_resumes)
+        :return: Structured resume data if available.
+        """
+        if not resume_id:
+            return """❌ Error: resume_id is required.
+
+Use list_resumes() to find your resume ID, then:
+get_parsed_resume(resume_id=1)"""
+        
+        try:
+            response = requests.get(
+                f"{self.base_url}/resumes/{resume_id}/parsed-data",
+                timeout=10
+            )
+            
+            if response.status_code == 200:
+                data = response.json()
+                
+                result = f"""📋 **PARSED RESUME DATA**
+
+**Resume ID**: #{data['resume_id']}
+**Last Parsed**: {data['parsed_timestamp']}
+
+---
+
+📋 **PERSONAL INFORMATION**
+"""
+                if data.get('first_name') or data.get('last_name'):
+                    result += f"**Name**: {data.get('first_name', '')} {data.get('last_name', '')}\n"
+                if data.get('email'):
+                    result += f"**Email**: {data['email']}\n"
+                if data.get('phone'):
+                    result += f"**Phone**: {data['phone']}\n"
+                if data.get('location'):
+                    result += f"**Location**: {data['location']}\n"
+                
+                if data.get('technical_skills'):
+                    result += f"\n🛠️ **TECHNICAL SKILLS** ({len(data['technical_skills'])})\n"
+                    result += ", ".join(data['technical_skills']) + "\n"
+                
+                if data.get('work_experience'):
+                    result += f"\n💼 **WORK EXPERIENCE** ({len(data['work_experience'])} positions)\n"
+                    for exp in data['work_experience']:
+                        result += f"- {exp.get('title')} at {exp.get('company')}\n"
+                
+                if data.get('projects'):
+                    result += f"\n🚀 **PROJECTS** ({len(data['projects'])})\n"
+                    for proj in data['projects']:
+                        result += f"- {proj.get('name')}\n"
+                
+                return result
+                
+            elif response.status_code == 404:
+                return f"""❌ Resume #{resume_id} has not been parsed yet.
+
+**To parse this resume:**
+parse_resume(resume_id={resume_id})
+
+This will extract structured data like name, email, skills, experience, and projects."""
+            else:
+                return f"❌ Error retrieving parsed data: {response.status_code}"
+                
+        except Exception as e:
+            return f"❌ Error retrieving parsed data: {str(e)}"
+    
+    def match_resume_to_job(self, resume_id: int, job_id: int) -> str:
+        """
+        Analyze how well a resume matches a specific job posting.
+        Returns matching skills, relevance score, and relevant experience/projects.
+        
+        :param resume_id: ID of the resume (must be parsed first)
+        :param job_id: ID of the job posting
+        :return: Match analysis with relevance score (0-100) and matching details.
+        
+        **Before using this function:**
+        1. Parse the resume: parse_resume(resume_id=1)
+        2. Find a job: search_jobs("Python developer") or list_jobs()
+        3. Then: match_resume_to_job(resume_id=1, job_id=5)
+        """
+        if not resume_id or not job_id:
+            return """❌ Error: Both resume_id and job_id are required.
+
+**How to use this function:**
+
+1. **Parse your resume first:**
+   parse_resume(resume_id=1)
+   
+2. **Find a job:**
+   search_jobs("Python developer")
+   # or
+   list_jobs()
+   
+3. **Match them:**
+   match_resume_to_job(resume_id=1, job_id=5)
+
+This will show:
+- Matching skills between resume and job
+- Relevance score (0-100)
+- Most relevant work experiences
+- Most relevant projects"""
+        
+        try:
+            response = requests.post(
+                f"{self.base_url}/resumes/{resume_id}/match-job/{job_id}",
+                timeout=15
+            )
+            
+            if response.status_code == 200:
+                data = response.json()
+                
+                result = f"""✅ **RESUME-JOB MATCH ANALYSIS**
+
+📊 **RELEVANCE SCORE: {data['relevance_score']:.1f}%**
+
+"""
+                
+                if data['relevance_score'] >= 80:
+                    result += "🎯 **EXCELLENT MATCH!** This resume is highly relevant to this job.\n\n"
+                elif data['relevance_score'] >= 60:
+                    result += "👍 **GOOD MATCH!** This resume has solid relevance to this job.\n\n"
+                elif data['relevance_score'] >= 40:
+                    result += "⚠️ **MODERATE MATCH** - Some relevant skills, but gaps exist.\n\n"
+                else:
+                    result += "❌ **WEAK MATCH** - Limited overlap with job requirements.\n\n"
+                
+                result += f"**Skills Overview:**\n"
+                result += f"- Total resume skills: {data['total_resume_skills']}\n"
+                result += f"- Matching skills: {data['matching_count']}\n"
+                result += f"- Match rate: {(data['matching_count'] / max(1, data['total_resume_skills']) * 100):.1f}%\n\n"
+                
+                if data.get('matching_skills'):
+                    result += f"✅ **MATCHING SKILLS** ({len(data['matching_skills'])})\n"
+                    result += ", ".join(data['matching_skills']) + "\n\n"
+                
+                if data.get('relevant_experience'):
+                    result += f"💼 **RELEVANT WORK EXPERIENCE** ({len(data['relevant_experience'])} positions)\n\n"
+                    for i, exp in enumerate(data['relevant_experience'][:3], 1):  # Show top 3
+                        result += f"**{i}. {exp.get('title')}** at **{exp.get('company')}**\n"
+                        if exp.get('duration'):
+                            result += f"   📅 {exp['duration']}\n"
+                        if exp.get('relevance_score'):
+                            result += f"   📊 Relevance: {exp['relevance_score']:.1f}%\n"
+                        result += "\n"
+                
+                if data.get('relevant_projects'):
+                    result += f"🚀 **RELEVANT PROJECTS** ({len(data['relevant_projects'])} projects)\n\n"
+                    for i, proj in enumerate(data['relevant_projects'][:3], 1):  # Show top 3
+                        result += f"**{i}. {proj.get('name')}**\n"
+                        if proj.get('technologies'):
+                            result += f"   🛠️ Tech: {', '.join(proj['technologies'][:5])}\n"
+                        if proj.get('relevance_score'):
+                            result += f"   📊 Relevance: {proj['relevance_score']:.1f}%\n"
+                        result += "\n"
+                
+                result += "---\n\n💡 **Next Steps:**\n"
+                if data['relevance_score'] >= 60:
+                    result += "1. This is a good match! Generate a cover letter:\n"
+                    result += f"   generate_cover_letter(resume_id={resume_id}, job_id={job_id})\n"
+                    result += "2. Highlight the matching skills in your application\n"
+                    result += "3. Emphasize the relevant experience and projects\n"
+                else:
+                    result += "1. Consider adding more relevant skills to your resume\n"
+                    result += "2. Highlight transferable experience\n"
+                    result += "3. Or search for jobs that better match your skillset\n"
+                
+                return result
+                
+            elif response.status_code == 404:
+                error_detail = response.json().get('detail', '')
+                if 'not been parsed' in error_detail:
+                    return f"""❌ Resume #{resume_id} has not been parsed yet.
+
+**First, parse the resume:**
+parse_resume(resume_id={resume_id})
+
+**Then try matching again:**
+match_resume_to_job(resume_id={resume_id}, job_id={job_id})"""
+                else:
+                    return f"❌ Error: {error_detail}"
+            else:
+                error_detail = response.json().get('detail', response.text) if response.content else 'Unknown error'
+                return f"❌ Error matching resume to job: {response.status_code} - {error_detail}"
+                
+        except Exception as e:
+            return f"❌ Error matching resume to job: {str(e)}"

@@ -10,6 +10,7 @@ class Settings(BaseSettings):
     
     # Ollama Configuration
     ollama_base_url: str = "http://localhost:11434"
+    # ollama_base_url: str = "https://unteamed-coercive-mae.ngrok-free.dev"
     ollama_model: str = "llama3.2"  # Can be changed to llama2, mistral, etc.
     
     # JSearch RapidAPI Configuration

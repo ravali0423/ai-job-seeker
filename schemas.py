@@ -155,3 +155,75 @@ class CoverLetterListResponse(BaseModel):
     """Response model for listing cover letters"""
     count: int
     cover_letters: List[CoverLetterResponse]
+
+
+# Parsed Resume Data schemas
+class WorkExperience(BaseModel):
+    """Work experience item"""
+    title: str
+    company: str
+    duration: Optional[str] = None
+    location: Optional[str] = None
+    description: Optional[str] = None
+    achievements: List[str] = []
+
+
+class Education(BaseModel):
+    """Education item"""
+    degree: str
+    field: Optional[str] = None
+    school: str
+    year: Optional[str] = None
+    gpa: Optional[str] = None
+    location: Optional[str] = None
+
+
+class Project(BaseModel):
+    """Project item"""
+    name: str
+    description: Optional[str] = None
+    technologies: List[str] = []
+    url: Optional[str] = None
+
+
+class ParsedResumeDataResponse(BaseModel):
+    """Response model for parsed resume data"""
+    id: int
+    resume_id: int
+    first_name: Optional[str]
+    last_name: Optional[str]
+    email: Optional[str]
+    phone: Optional[str]
+    location: Optional[str]
+    linkedin_url: Optional[str]
+    github_url: Optional[str]
+    portfolio_url: Optional[str]
+    summary: Optional[str]
+    technical_skills: List[str] = []
+    soft_skills: List[str] = []
+    work_experience: List[WorkExperience] = []
+    education: List[Education] = []
+    projects: List[Project] = []
+    certifications: List[str] = []
+    years_of_experience: Optional[float]
+    parsed_timestamp: str
+    parser_version: Optional[str]
+
+
+class ParseResumeRequest(BaseModel):
+    """Request model for parsing resume"""
+    resume_id: int
+    job_context: Optional[str] = Field(
+        default=None, 
+        description="Optional job description to tailor parsing"
+    )
+
+
+class ResumeMatchResponse(BaseModel):
+    """Response model for resume-job match analysis"""
+    matching_skills: List[str]
+    total_resume_skills: int
+    matching_count: int
+    relevance_score: float
+    relevant_experience: List[WorkExperience] = []
+    relevant_projects: List[Project] = []
